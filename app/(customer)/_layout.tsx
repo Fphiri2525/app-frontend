@@ -1,529 +1,491 @@
-import { useState, useRef, createContext, useContext, useEffect } from 'react';
-import { Stack, useRouter, usePathname } from 'expo-router';
+import React, { useState, useRef, useEffect, createContext, useContext } from 'react';
 import {
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
+  TouchableOpacity,
   Animated,
   Dimensions,
-  Platform,
-  Pressable,
+  StatusBar,
   Modal,
-  Alert,
+  Pressable,
+  Platform,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Tabs, useRouter, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const { width } = Dimensions.get('window');
-const SIDEBAR_WIDTH = width * 0.72;
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const DRAWER_WIDTH = SCREEN_WIDTH * 0.78;
 
-const NAV_ITEMS = [
-  { name: 'index',  label: 'Home',   icon: 'home-outline',       iconActive: 'home'        },
-  { name: 'menu',   label: 'Menu',   icon: 'restaurant-outline',  iconActive: 'restaurant'  },
-  { name: 'cart',   label: 'Cart',   icon: 'cart-outline',        iconActive: 'cart'        },
-  { name: 'orders', label: 'Orders', icon: 'receipt-outline',     iconActive: 'receipt'     },
-];
-
-interface CustomerLayoutContextType {
-  openSidebar: () => void;
-  openProfile: () => void;
+// ─── Logged-in user shape (matches what LandingScreen stores) ────────────
+interface CurrentUser {
+  fullname: string;
+  role: string;
 }
+
+// ─── Shared layout context ────────────────────────────────
+// Lets any screen inside (customer)/ do:
+//   const { openSidebar } = useCustomerLayout();
+// to open the same drawer that the hamburger button controls.
+type CustomerLayoutContextType = {
+  openSidebar: () => void;
+  closeSidebar: () => void;
+  sidebarVisible: boolean;
+};
 
 const CustomerLayoutContext = createContext<CustomerLayoutContextType | undefined>(undefined);
 
-export const useCustomerLayout = () => {
-  const context = useContext(CustomerLayoutContext);
-  if (!context) {
-    throw new Error('useCustomerLayout must be used within a CustomerLayoutProvider');
+export function useCustomerLayout() {
+  const ctx = useContext(CustomerLayoutContext);
+  if (!ctx) {
+    throw new Error('useCustomerLayout must be used inside the (customer) layout tree');
   }
-  return context;
-};
-
-// ─── Shared TopBar ─────────────────────────────────────────────────────────
-interface TopBarProps {
-  title?: string;
-  showBack?: boolean;
-  onBack?: () => void;
+  return ctx;
 }
 
-export function TopBar({ title, showBack = false, onBack }: TopBarProps) {
-  const { openSidebar, openProfile } = useCustomerLayout();
-  const insets = useSafeAreaInsets();
-
+// ─── Shared TopBar ─────────────────────────────────────────
+// A lightweight secondary bar (back button + title) for screens
+// like checkout.tsx that want their own header row underneath
+// the global AppHeader below.
+export function TopBar({
+  title,
+  showBack,
+  onBack,
+}: {
+  title: string;
+  showBack?: boolean;
+  onBack?: () => void;
+}) {
   return (
-    <View style={[topBarStyles.wrapper, { paddingTop: insets.top }]}>
-      <View style={topBarStyles.inner}>
-        {/* Left: hamburger or back */}
-        <TouchableOpacity
-          style={topBarStyles.iconBtn}
-          onPress={showBack ? onBack : openSidebar}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons
-            name={showBack ? 'arrow-back' : 'menu-outline'}
-            size={22}
-            color="#111827"
-          />
+    <View style={topBarStyles.bar}>
+      {showBack ? (
+        <TouchableOpacity onPress={onBack} style={topBarStyles.btn} activeOpacity={0.7}>
+          <Ionicons name="arrow-back" size={20} color="#111" />
         </TouchableOpacity>
-
-        {/* Center: brand or title */}
-        <View style={topBarStyles.center}>
-          {title ? (
-            <Text style={topBarStyles.pageTitle}>{title}</Text>
-          ) : (
-            <View style={topBarStyles.brandRow}>
-              <View style={topBarStyles.brandDot} />
-              <Text style={topBarStyles.brandName}>FOODIE DASH</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Right: profile avatar */}
-        <TouchableOpacity style={topBarStyles.avatarBtn} onPress={openProfile}>
-          <View style={topBarStyles.avatar}>
-            <Ionicons name="person" size={15} color="#fff" />
-          </View>
-        </TouchableOpacity>
-      </View>
+      ) : (
+        <View style={topBarStyles.btn} />
+      )}
+      <Text style={topBarStyles.title} numberOfLines={1}>{title}</Text>
+      <View style={topBarStyles.btn} />
     </View>
   );
 }
 
-const topBarStyles = StyleSheet.create({
-  wrapper: {
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 3,
-    zIndex: 100,
-  },
-  inner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
-  },
-  iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  brandDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#2563EB',
-  },
-  brandName: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#111827',
-    letterSpacing: 2,
-  },
-  pageTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#111827',
-    letterSpacing: -0.3,
-  },
-  avatarBtn: {
-    padding: 2,
-  },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#DBEAFE',
-  },
-});
+// ─── Nav items (sidebar) ──────────────────────────────────
+// Maps directly to screens inside app/(customer)/
+const NAV_ITEMS = [
+  { label: 'Home',       icon: 'home-outline',        route: '/(customer)',        activeIcon: 'home'     },
+  { label: 'Menu',       icon: 'fast-food-outline',   route: '/(customer)/menu',   activeIcon: 'fast-food' },
+  { label: 'My Orders',  icon: 'receipt-outline',     route: '/(customer)/orders', activeIcon: 'receipt'   },
+];
 
-// ─── Root Layout ────────────────────────────────────────────────────────────
-export default function CustomerLayout() {
-  const insets = useSafeAreaInsets();
+// ─── Sidebar Drawer ───────────────────────────────────────
+function SideDrawer({
+  visible,
+  onClose,
+  onLogout,
+  currentUser,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onLogout: () => void;
+  currentUser: CurrentUser | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [profileCardVisible, setProfileCardVisible] = useState(false);
-  const slideAnim = useRef(new Animated.Value(-SIDEBAR_WIDTH)).current;
-  const overlayAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  const fadeAnim  = useRef(new Animated.Value(0)).current;
 
-  const currentRoute = pathname.split('/').pop() ?? 'index';
-
-  // Check authentication on mount
   useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const userData = await AsyncStorage.getItem('userData');
-        if (!userData) {
-          // No user data, redirect to login
-          router.replace('/login');
-        }
-      } catch (error) {
-        console.error('Auth check error:', error);
-        router.replace('/login');
-      }
-    };
-    checkAuth();
-  }, []);
-
-  const openSidebar = () => {
-    setSidebarOpen(true);
-    Animated.parallel([
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 11,
-      }),
-      Animated.timing(overlayAnim, {
-        toValue: 1,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  };
-
-  const closeSidebar = () => {
-    Animated.parallel([
-      Animated.spring(slideAnim, {
-        toValue: -SIDEBAR_WIDTH,
-        useNativeDriver: true,
-        tension: 65,
-        friction: 11,
-      }),
-      Animated.timing(overlayAnim, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-    ]).start(() => setSidebarOpen(false));
-  };
-
-  const navigate = (name: string) => {
-    closeSidebar();
-    if (name === 'index') {
-      router.push('/(customer)/');
+    if (visible) {
+      Animated.parallel([
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          tension: 65,
+          friction: 11,
+          useNativeDriver: true,
+        }),
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 220,
+          useNativeDriver: true,
+        }),
+      ]).start();
     } else {
-      router.push(`/(customer)/${name}` as any);
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: -DRAWER_WIDTH,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(fadeAnim, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]).start();
     }
+  }, [visible]);
+
+  const handleNav = (route: string) => {
+    onClose();
+    setTimeout(() => router.push(route as any), 150);
   };
 
-  const handleLogout = async () => {
-    try {
-      // Close all modals and sidebars
-      setProfileCardVisible(false);
-      closeSidebar();
-      
-      // Clear user data from storage
-      await AsyncStorage.removeItem('userData');
-      await AsyncStorage.removeItem('userToken'); // Clear any other stored data
-      
-      // Navigate to login screen with reset
-      // Using replace to prevent going back to customer area
-      router.replace('/index');
-      
-      // Optional: Show logout confirmation
-      // Alert.alert('Logged Out', 'You have been successfully logged out.');
-      
-    } catch (error) {
-      console.error('Logout error:', error);
-      Alert.alert('Error', 'Failed to logout. Please try again.');
-    }
-  };
+  // Capitalize role for display, e.g. "customer" -> "Customer"
+  const roleLabel = currentUser?.role
+    ? currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1).toLowerCase()
+    : 'Customer';
 
   return (
-    <CustomerLayoutContext.Provider value={{ openSidebar, openProfile: () => setProfileCardVisible(true) }}>
-      <View style={styles.root}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <View style={drawerStyles.root}>
+        {/* Backdrop */}
+        <Animated.View style={[drawerStyles.backdrop, { opacity: fadeAnim }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
 
-        {/* ── Profile Popup Card ── */}
-        <Modal
-          visible={profileCardVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setProfileCardVisible(false)}
-        >
-          <Pressable style={styles.profileOverlay} onPress={() => setProfileCardVisible(false)}>
-            <View style={[styles.profileCard, { top: insets.top + 58 }]}>
-              <View style={styles.profileCardHeader}>
-                <View style={styles.profileCardAvatar}>
-                  <Ionicons name="person" size={22} color="#fff" />
-                </View>
-                <View>
-                  <Text style={styles.profileCardName}>My Account</Text>
-                  <Text style={styles.profileCardRole}>Customer</Text>
-                </View>
+        {/* Drawer panel */}
+        <Animated.View style={[drawerStyles.panel, { transform: [{ translateX: slideAnim }] }]}>
+
+          {/* Header */}
+          <View style={drawerStyles.header}>
+            <View style={drawerStyles.brandRow}>
+              <View style={drawerStyles.brandIcon}>
+                <Ionicons name="restaurant" size={22} color="#fff" />
               </View>
-
-              <View style={styles.profileCardDivider} />
-
-              <TouchableOpacity style={styles.logoutButton} onPress={handleLogout} activeOpacity={0.8}>
-                <View style={styles.logoutIconBox}>
-                  <Ionicons name="log-out-outline" size={16} color="#EF4444" />
-                </View>
-                <Text style={styles.logoutText}>Log Out</Text>
-                <Ionicons name="chevron-forward" size={14} color="#EF4444" />
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </Modal>
-
-        {/* ── Screen Content ── */}
-        <View style={styles.content}>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: 'fade',
-              contentStyle: { backgroundColor: '#FFFFFF' },
-            }}
-          />
-        </View>
-
-        {/* ── Overlay ── */}
-        {sidebarOpen && (
-          <Animated.View style={[styles.overlay, { opacity: overlayAnim }]} pointerEvents="auto">
-            <Pressable style={StyleSheet.absoluteFill} onPress={closeSidebar} />
-          </Animated.View>
-        )}
-
-        {/* ── Sidebar ── */}
-        <Animated.View
-          style={[
-            styles.sidebar,
-            {
-              paddingTop: insets.top + 16,
-              paddingBottom: insets.bottom + 16,
-              transform: [{ translateX: slideAnim }],
-            },
-          ]}
-        >
-          {/* Sidebar Header */}
-          <View style={styles.sidebarHeader}>
-            <View style={styles.sidebarBrand}>
-              <View style={styles.sidebarBrandDot} />
               <View>
-                <Text style={styles.sidebarBrandName}>FOODIE DASH</Text>
-                <Text style={styles.sidebarBrandSub}>Fresh • Fast • Delicious</Text>
+                <Text style={drawerStyles.brandName}>
+                  {currentUser?.fullname ?? 'La Crisco'}
+                </Text>
+                <Text style={drawerStyles.brandSub}>
+                  La Crisco Eatery · {roleLabel}
+                </Text>
               </View>
             </View>
-            <TouchableOpacity
-              onPress={closeSidebar}
-              style={styles.closeBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="close" size={18} color="#6B7280" />
+            <TouchableOpacity style={drawerStyles.closeBtn} onPress={onClose}>
+              <Ionicons name="close" size={20} color="#888" />
             </TouchableOpacity>
           </View>
 
-          <View style={styles.sidebarDivider} />
+          <View style={drawerStyles.divider} />
 
-          {/* Nav Items */}
-          <View style={styles.navList}>
+          {/* Nav items */}
+          <View style={drawerStyles.navList}>
             {NAV_ITEMS.map((item) => {
-              const isActive = currentRoute === item.name;
+              const isActive = pathname === item.route || pathname.startsWith(item.route + '/');
               return (
                 <TouchableOpacity
-                  key={item.name}
-                  style={[styles.navItem, isActive && styles.navItemActive]}
-                  onPress={() => navigate(item.name)}
+                  key={item.label}
+                  style={[drawerStyles.navItem, isActive && drawerStyles.navItemActive]}
+                  onPress={() => handleNav(item.route)}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.navIconWrap, isActive && styles.navIconWrapActive]}>
+                  <View style={[drawerStyles.navIconWrap, isActive && drawerStyles.navIconActive]}>
                     <Ionicons
-                      name={(isActive ? item.iconActive : item.icon) as any}
-                      size={19}
-                      color={isActive ? '#2563EB' : '#9CA3AF'}
+                      name={(isActive ? item.activeIcon : item.icon) as any}
+                      size={18}
+                      color={isActive ? '#fff' : '#555'}
                     />
                   </View>
-                  <Text style={[styles.navLabel, isActive && styles.navLabelActive]}>
+                  <Text style={[drawerStyles.navLabel, isActive && drawerStyles.navLabelActive]}>
                     {item.label}
                   </Text>
-                  {isActive && <View style={styles.activeBar} />}
+                  {isActive && <View style={drawerStyles.activeDot} />}
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          <View style={styles.sidebarDivider} />
-
           {/* Footer */}
-          <View style={styles.sidebarFooter}>
-            <TouchableOpacity style={styles.navItem} onPress={handleLogout} activeOpacity={0.7}>
-              <View style={[styles.navIconWrap, styles.logoutIconWrap]}>
-                <Ionicons name="log-out-outline" size={19} color="#EF4444" />
+          <View style={drawerStyles.footer}>
+            <View style={drawerStyles.divider} />
+            <TouchableOpacity style={drawerStyles.logoutBtn} onPress={onLogout} activeOpacity={0.75}>
+              <View style={drawerStyles.logoutIcon}>
+                <Ionicons name="log-out-outline" size={18} color="#c0392b" />
               </View>
-              <Text style={[styles.navLabel, { color: '#EF4444' }]}>Log Out</Text>
+              <Text style={drawerStyles.logoutText}>Logout</Text>
             </TouchableOpacity>
+            <Text style={drawerStyles.version}>v1.0.0 · La Crisco Eatery</Text>
           </View>
         </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+// ─── Cart button with badge ───────────────────────────────
+function CartButton({ count, onPress }: { count: number; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={cartStyles.btn} onPress={onPress} activeOpacity={0.7}>
+      <Ionicons name="cart-outline" size={20} color="#111" />
+      {count > 0 && (
+        <View style={cartStyles.badge}>
+          <Text style={cartStyles.badgeText}>{count > 99 ? '99+' : count}</Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+// ─── Custom Header ────────────────────────────────────────
+function AppHeader({
+  title,
+  onMenuPress,
+  cartCount,
+  onCartPress,
+}: {
+  title: string;
+  onMenuPress: () => void;
+  cartCount: number;
+  onCartPress: () => void;
+}) {
+  return (
+    <View style={headerStyles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+
+      {/* Hamburger */}
+      <TouchableOpacity style={headerStyles.menuBtn} onPress={onMenuPress} activeOpacity={0.7}>
+        <View style={headerStyles.hamburgerLine} />
+        <View style={[headerStyles.hamburgerLine, { width: 18 }]} />
+        <View style={[headerStyles.hamburgerLine, { width: 22 }]} />
+      </TouchableOpacity>
+
+      {/* Title — shows the logged-in customer's name */}
+      <Text style={headerStyles.title} numberOfLines={1}>{title}</Text>
+
+      {/* Cart icon with badge */}
+      <CartButton count={cartCount} onPress={onCartPress} />
+    </View>
+  );
+}
+
+// ─── Root Layout ──────────────────────────────────────────
+export default function CustomerLayout() {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const router = useRouter();
+
+  const [cartCount] = useState(0);
+
+  // Load the logged-in customer's name/role from AsyncStorage (set at login)
+  useEffect(() => {
+    const loadUser = async () => {
+      try {
+        const stored = await AsyncStorage.getItem('userData');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          setCurrentUser({ fullname: parsed.fullname, role: parsed.role });
+        }
+      } catch (err) {
+        console.error('Failed to load user data:', err);
+      }
+    };
+    loadUser();
+  }, []);
+
+  const handleLogout = async () => {
+    setDrawerOpen(false);
+    try {
+      await AsyncStorage.removeItem('userData');
+    } catch (err) {
+      console.error('Failed to clear user data:', err);
+    }
+    router.replace('/' as any);
+  };
+
+  const openSidebar = () => setDrawerOpen(true);
+  const closeSidebar = () => setDrawerOpen(false);
+
+  // Top bar title: logged-in customer's name, falling back to brand name if not yet loaded
+  const topBarTitle = currentUser?.fullname ?? 'La Crisco';
+
+  return (
+    <CustomerLayoutContext.Provider
+      value={{ openSidebar, closeSidebar, sidebarVisible: drawerOpen }}
+    >
+      <View style={{ flex: 1 }}>
+        {/* Persistent header across all customer screens */}
+        <AppHeader
+          title={topBarTitle}
+          onMenuPress={openSidebar}
+          cartCount={cartCount}
+          onCartPress={() => router.push('/(customer)/cart' as any)}
+        />
+
+        {/* Tabs — hidden tab bar since we use the sidebar for navigation */}
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            tabBarStyle: { display: 'none' },
+          }}
+        >
+          <Tabs.Screen name="Dashboard" />
+          <Tabs.Screen name="menu" />
+          <Tabs.Screen name="cart" />
+          <Tabs.Screen name="checkout" />
+          <Tabs.Screen name="orders" />
+          <Tabs.Screen name="success" />
+        </Tabs>
+
+        {/* Side drawer */}
+        <SideDrawer
+          visible={drawerOpen}
+          onClose={closeSidebar}
+          onLogout={handleLogout}
+          currentUser={currentUser}
+        />
       </View>
     </CustomerLayoutContext.Provider>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-
-  // Profile Card
-  profileOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.2)',
-  },
-  profileCard: {
-    position: 'absolute',
-    right: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    width: 220,
+// ─── Styles ───────────────────────────────────────────────
+const headerStyles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) + 8 : 52,
+    paddingBottom: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    elevation: 12,
-    borderWidth: 1,
-    borderColor: '#F3F4F6',
-    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+    zIndex: 10,
   },
-  profileCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    gap: 10,
-    backgroundColor: '#F9FAFB',
+  menuBtn: {
+    width: 36,
+    height: 36,
+    justifyContent: 'center',
+    gap: 5,
+    marginRight: 12,
   },
-  profileCardAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#2563EB',
+  hamburgerLine: {
+    width: 22,
+    height: 2,
+    backgroundColor: '#111',
+    borderRadius: 2,
+  },
+  title: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#111',
+    letterSpacing: -0.3,
+  },
+});
+
+const cartStyles = StyleSheet.create({
+  btn: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#f5f5f5',
   },
-  profileCardName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#111827',
-  },
-  profileCardRole: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    fontWeight: '500',
-    marginTop: 1,
-  },
-  profileCardDivider: {
-    height: 1,
-    backgroundColor: '#F3F4F6',
-  },
-  logoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-    gap: 10,
-  },
-  logoutIconBox: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#FEF2F2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoutText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#EF4444',
-  },
-
-  // Content
-  content: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-
-  // Overlay
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    zIndex: 20,
-  },
-
-  // Sidebar
-  sidebar: {
+  badge: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    bottom: 0,
-    width: SIDEBAR_WIDTH,
-    backgroundColor: '#FFFFFF',
-    zIndex: 30,
-    borderRightWidth: 1,
-    borderRightColor: '#F3F4F6',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 4, height: 0 },
-        shadowOpacity: 0.1,
-        shadowRadius: 14,
-      },
-      android: { elevation: 16 },
-    }),
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 3,
+    borderRadius: 9,
+    backgroundColor: '#c0392b',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#fff',
   },
-  sidebarHeader: {
+  badgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#fff',
+  },
+});
+
+const topBarStyles = StyleSheet.create({
+  bar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingBottom: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
   },
-  sidebarBrand: {
+  btn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111',
+    textAlign: 'center',
+  },
+});
+
+const drawerStyles = StyleSheet.create({
+  root: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  panel: {
+    width: DRAWER_WIDTH,
+    height: SCREEN_HEIGHT,
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 4, height: 0 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 16,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) + 12 : 56,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 16,
   },
-  sidebarBrandDot: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#2563EB',
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  sidebarBrandName: {
-    fontSize: 13,
+  brandIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: '#111',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandName: {
+    fontSize: 17,
     fontWeight: '800',
-    color: '#111827',
-    letterSpacing: 1.5,
+    color: '#111',
+    letterSpacing: -0.3,
   },
-  sidebarBrandSub: {
-    fontSize: 10,
-    color: '#9CA3AF',
+  brandSub: {
+    fontSize: 11,
+    color: '#aaa',
     fontWeight: '500',
     marginTop: 1,
   },
@@ -531,64 +493,91 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#f5f5f5',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sidebarDivider: {
+  divider: {
     height: 1,
-    backgroundColor: '#F3F4F6',
-    marginHorizontal: 18,
-    marginVertical: 6,
+    backgroundColor: '#f0f0f0',
+    marginHorizontal: 20,
+    marginVertical: 8,
   },
   navList: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingTop: 8,
     gap: 2,
   },
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    borderRadius: 10,
     gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
+    borderRadius: 12,
   },
   navItemActive: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#f5f5f5',
   },
   navIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    backgroundColor: '#F9FAFB',
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#f0f0f0',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  navIconWrapActive: {
-    backgroundColor: '#DBEAFE',
-  },
-  logoutIconWrap: {
-    backgroundColor: '#FEF2F2',
+  navIconActive: {
+    backgroundColor: '#111',
   },
   navLabel: {
     flex: 1,
     fontSize: 14,
     fontWeight: '600',
-    color: '#6B7280',
+    color: '#444',
   },
   navLabelActive: {
-    color: '#2563EB',
+    color: '#111',
     fontWeight: '700',
   },
-  activeBar: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#2563EB',
+  activeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#111',
   },
-  sidebarFooter: {
-    paddingHorizontal: 10,
-    paddingTop: 6,
+  footer: {
+    paddingBottom: Platform.OS === 'android' ? 24 : 36,
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
+    borderRadius: 12,
+    marginTop: 4,
+  },
+  logoutIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#fff0f0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoutText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#c0392b',
+  },
+  version: {
+    fontSize: 10,
+    color: '#ccc',
+    textAlign: 'center',
+    marginTop: 12,
+    fontWeight: '500',
   },
 });

@@ -16,7 +16,7 @@ import { TopBar } from './_layout';
 type CartItem = {
   id: string;
   name: string;
-  price: string;
+  price: string | number;
   quantity: number;
   image: string;
 };
@@ -56,7 +56,20 @@ export default function CartScreen() {
     ]);
   };
 
-  const parsePrice    = (p: string) => parseFloat(p.replace('MWK ', '').replace(',', ''));
+  // Handles both shapes: a raw number (from the menu screen, e.g. 2000)
+  // and a pre-formatted "MWK x,xxx" string (from mock data). Never throws
+  // on undefined/null either.
+  const parsePrice = (p: string | number | undefined | null): number => {
+    if (typeof p === 'number') return p;
+    if (typeof p === 'string') {
+      const cleaned = p.replace(/[^0-9.]/g, '');
+      return parseFloat(cleaned) || 0;
+    }
+    return 0;
+  };
+
+  const fmtPrice = (p: string | number) => `MWK ${parsePrice(p).toLocaleString()}`;
+
   const calculateSubtotal = () => cartItems.reduce((s, i) => s + parsePrice(i.price) * i.quantity, 0);
   const getDeliveryFee    = () => calculateSubtotal() >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
   const calculateTotal    = () => calculateSubtotal() + getDeliveryFee() + SERVICE_FEE;
@@ -89,7 +102,7 @@ export default function CartScreen() {
       <Image source={{ uri: item.image }} style={styles.itemImage} />
       <View style={styles.itemDetails}>
         <Text style={styles.itemName}>{item.name}</Text>
-        <Text style={styles.itemPrice}>{item.price}</Text>
+        <Text style={styles.itemPrice}>{fmtPrice(item.price)}</Text>
       </View>
       <View style={styles.itemControls}>
         <TouchableOpacity style={styles.qtyBtn} onPress={() => updateQuantity(item.id, -1)}>
@@ -150,10 +163,10 @@ export default function CartScreen() {
               style={styles.checkoutBtn}
               onPress={() =>
                 router.push({
-                  pathname: './CheckoutScreen',
+                     pathname: '/checkout',
                   params: { cartItems: JSON.stringify(cartItems), total: total.toString() },
                 })
-              }
+               }
             >
               <Text style={styles.checkoutBtnText}>Proceed to Checkout</Text>
               <Ionicons name="arrow-forward" size={18} color="#fff" />

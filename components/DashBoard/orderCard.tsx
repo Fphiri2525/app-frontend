@@ -1,6 +1,14 @@
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+interface OrderItem {
+  menu_id?: number;
+  name: string;
+  category?: string;
+  quantity: number;
+  price?: string | number;
+}
+
 interface OrderCardProps {
   orderId: string;
   customerName: string;
@@ -9,7 +17,7 @@ interface OrderCardProps {
   deliveryMethod?: 'self_delivered' | 'company_delivery';
   assignedDriver?: { id: string; name: string } | null;
   time: string;
-  items?: string[];
+  items?: OrderItem[];
   onPress: () => void;
   onAssignDriver?: () => void;
 }
@@ -74,11 +82,7 @@ export default function OrderCard({
     return 'cube-outline';
   };
 
-  // Format items for display
-  const formatItems = () => {
-    if (!items || items.length === 0) return 'No items';
-    return items.join(', ');
-  };
+  const hasItems = items && items.length > 0;
 
   return (
     <TouchableOpacity style={styles.container} onPress={onPress}>
@@ -96,13 +100,30 @@ export default function OrderCard({
 
       {/* Order Details */}
       <View style={styles.details}>
-        <View style={styles.itemsContainer}>
-          <Text style={styles.itemsLabel}>Items:</Text>
-          <Text style={styles.itemsText} numberOfLines={2}>
-            {formatItems()}
-          </Text>
+        <View style={styles.itemsHeaderRow}>
+          <Text style={styles.itemsLabel}>ITEMS</Text>
+          <Text style={styles.total}>{total}</Text>
         </View>
-        <Text style={styles.total}>{total}</Text>
+
+        {hasItems ? (
+          <View style={styles.itemsList}>
+            {items.map((item, idx) => (
+              <View
+                key={item.menu_id != null ? `${item.menu_id}-${idx}` : idx}
+                style={styles.itemRow}
+              >
+                <View style={styles.itemQtyBadge}>
+                  <Text style={styles.itemQtyText}>{item.quantity ?? 1}</Text>
+                </View>
+                <Text style={styles.itemName} numberOfLines={1}>
+                  {item.name ?? 'Item'}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.noItemsText}>No items</Text>
+        )}
       </View>
 
       {/* Delivery Method - Only show if deliveryMethod exists */}
@@ -185,24 +206,56 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   details: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
     marginBottom: 12,
   },
-  itemsContainer: {
-    flex: 1,
-    marginRight: 8,
+  itemsHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
   },
   itemsLabel: {
-    fontSize: 12,
-    color: '#64748b',
-    marginBottom: 2,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#94a3b8',
+    letterSpacing: 0.6,
   },
-  itemsText: {
+  itemsList: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  itemQtyBadge: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    backgroundColor: '#e2e8f0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  itemQtyText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  itemName: {
+    flex: 1,
     fontSize: 14,
     color: '#1e293b',
-    lineHeight: 18,
+    fontWeight: '500',
+  },
+  noItemsText: {
+    fontSize: 13,
+    color: '#94a3b8',
+    fontStyle: 'italic',
   },
   total: {
     fontSize: 16,

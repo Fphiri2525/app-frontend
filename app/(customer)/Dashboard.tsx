@@ -13,7 +13,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { TopBar } from './_layout';
+
+import { API_URL } from '../../constants/api';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = Math.min(200, SCREEN_WIDTH * 0.52);
@@ -27,8 +28,6 @@ type MenuItem = {
   photo: string | null;
 };
 
-const API_URL = 'http://192.168.142.144:3000';
-
 const CATEGORY_ICONS: Record<string, any> = {
   Breakfast: 'sunny-outline',
   Lunch:     'restaurant-outline',
@@ -36,6 +35,23 @@ const CATEGORY_ICONS: Record<string, any> = {
   Drinks:    'cafe-outline',
   Dessert:   'ice-cream-outline',
 };
+
+// ── Same image-URL resolver used in menu.tsx ──────────────────────────────
+function resolveImageUrl(rawItem: any): string | null {
+  const imagePath = rawItem.image || rawItem.photo || null;
+  if (!imagePath) return null;
+
+  const isLocalFile = imagePath.startsWith('file://');
+  if (isLocalFile) return null;
+
+  if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
+    return imagePath;
+  }
+  if (imagePath.startsWith('/')) {
+    return `${API_URL}${imagePath}`;
+  }
+  return `${API_URL}/uploads/${encodeURIComponent(imagePath)}`;
+}
 
 export default function HomeTab() {
   const router = useRouter();
@@ -45,6 +61,7 @@ export default function HomeTab() {
   const [refreshing, setRefreshing]       = useState(false);
   const [searchQuery, setSearchQuery]     = useState('');
   const [categories, setCategories]       = useState<string[]>([]);
+  const [imageErrors, setImageErrors]     = useState<Record<string, boolean>>({});
 
   const fetchMenuItems = async () => {
     try {
@@ -58,11 +75,11 @@ export default function HomeTab() {
       if (result.success && result.data) {
         const transformed: MenuItem[] = result.data.map((item: any) => ({
           id:        item.id.toString(),
-          name:      item.foodname,
-          category:  item.category,
-          price:     item.price.toString().includes('MWK') ? item.price : `MWK ${item.price}`,
+          name:      item.foodname || item.name || 'Unnamed Item',
+          category:  item.category || 'Lunch',
+          price:     item.price.toString().includes('MWK') ? item.price : `MWK ${parseFloat(item.price || 0).toLocaleString()}`,
           available: Boolean(item.available),
-          photo:     item.photo,
+          photo:     resolveImageUrl(item),
         }));
         const available        = transformed.filter(i => i.available);
         const uniqueCategories = [...new Set(available.map(i => i.category))] as string[];
@@ -98,6 +115,10 @@ export default function HomeTab() {
 
   const onRefresh = () => { setRefreshing(true); fetchMenuItems(); };
 
+  const handleImageError = (itemId: string) => {
+    setImageErrors(prev => ({ ...prev, [itemId]: true }));
+  };
+
   const handleSearch = (text: string) => {
     setSearchQuery(text);
     if (!text.trim()) {
@@ -126,13 +147,11 @@ export default function HomeTab() {
 
   return (
     <View style={styles.container}>
-      <TopBar />
-
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#111827']} tintColor="#111827" />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#2563EB']} tintColor="#2563EB" />
         }
       >
         {/* ── Hero ── */}
@@ -162,7 +181,7 @@ export default function HomeTab() {
               </TouchableOpacity>
             ) : (
               <TouchableOpacity onPress={() => router.push('./menu')}>
-                <Ionicons name="options-outline" size={18} color="#374151" />
+                <Ionicons name="options-outline" size={18} color="#2563EB" />
               </TouchableOpacity>
             )}
           </View>
@@ -184,14 +203,14 @@ export default function HomeTab() {
             {!searchQuery && (
               <TouchableOpacity style={styles.viewAllBtn} onPress={() => router.push('./menu')}>
                 <Text style={styles.viewAllText}>View All</Text>
-                <Ionicons name="arrow-forward-outline" size={13} color="#374151" />
+                <Ionicons name="arrow-forward-outline" size={13} color="#2563EB" />
               </TouchableOpacity>
             )}
           </View>
 
           {loading ? (
             <View style={styles.loadingWrap}>
-              <ActivityIndicator size="large" color="#374151" />
+              <ActivityIndicator size="large" color="#2563EB" />
               <Text style={styles.loadingText}>Loading menu…</Text>
             </View>
           ) : featuredMeals.length === 0 ? (
@@ -209,37 +228,44 @@ export default function HomeTab() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.hScrollContent}
             >
-              {featuredMeals.map(meal => (
-                <TouchableOpacity
-                  key={meal.id}
-                  style={styles.mealCard}
-                  activeOpacity={0.9}
-                  onPress={() => handleMealPress(meal)}
-                >
-                  {/* Large visible meal image */}
-                  <Image
-                    source={{ uri: meal.photo || 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=600&q=80' }}
-                    style={styles.mealImage}
-                    resizeMode="cover"
-                  />
+              {featuredMeals.map(meal => {
+                const hasValidImage = meal.photo && !imageErrors[meal.id];
+                return (
+                  <TouchableOpacity
+                    key={meal.id}
+                    style={styles.mealCard}
+                    activeOpacity={0.9}
+                    onPress={() => handleMealPress(meal)}
+                  >
+                    {hasValidImage ? (
+                      <Image
+                        source={{ uri: meal.photo as string }}
+                        style={styles.mealImage}
+                        resizeMode="cover"
+                        onError={() => handleImageError(meal.id)}
+                      />
+                    ) : (
+                      <View style={[styles.mealImage, styles.mealImagePlaceholder]}>
+                        <Ionicons name="fast-food-outline" size={32} color="#9CA3AF" />
+                      </View>
+                    )}
 
-                  {/* Category badge overlaid on image */}
-                  <View style={styles.categoryPill}>
-                    <Text style={styles.categoryPillText}>{meal.category}</Text>
-                  </View>
+                    <View style={styles.categoryPill}>
+                      <Text style={styles.categoryPillText}>{meal.category}</Text>
+                    </View>
 
-                  {/* Info block below image */}
-                  <View style={styles.mealFooter}>
-                    <Text style={styles.mealName} numberOfLines={1}>{meal.name}</Text>
-                    <View style={styles.mealPriceRow}>
-                      <Text style={styles.mealPrice}>{meal.price}</Text>
-                      <View style={styles.mealAddBtn}>
-                        <Ionicons name="add" size={16} color="#374151" />
+                    <View style={styles.mealFooter}>
+                      <Text style={styles.mealName} numberOfLines={1}>{meal.name}</Text>
+                      <View style={styles.mealPriceRow}>
+                        <Text style={styles.mealPrice}>{meal.price}</Text>
+                        <View style={styles.mealAddBtn}>
+                          <Ionicons name="add" size={16} color="#FFFFFF" />
+                        </View>
                       </View>
                     </View>
-                  </View>
-                </TouchableOpacity>
-              ))}
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           )}
         </View>
@@ -254,7 +280,7 @@ export default function HomeTab() {
               </View>
               <TouchableOpacity style={styles.viewAllBtn} onPress={() => router.push('./menu')}>
                 <Text style={styles.viewAllText}>View All</Text>
-                <Ionicons name="arrow-forward-outline" size={13} color="#374151" />
+                <Ionicons name="arrow-forward-outline" size={13} color="#2563EB" />
               </TouchableOpacity>
             </View>
             <ScrollView
@@ -273,7 +299,7 @@ export default function HomeTab() {
                     <Ionicons
                       name={(CATEGORY_ICONS[cat] || 'fast-food-outline') as any}
                       size={26}
-                      color="#374151"
+                      color="#2563EB"
                     />
                   </View>
                   <Text style={styles.categoryName}>{cat}</Text>
@@ -305,9 +331,9 @@ export default function HomeTab() {
             <TouchableOpacity style={[styles.offerCard, styles.offerCardDark]} activeOpacity={0.88}>
               <View style={styles.offerLeft}>
                 <Text style={[styles.offerBig, { color: '#FFFFFF' }]}>Free Delivery</Text>
-                <Text style={[styles.offerDesc, { color: '#9CA3AF' }]}>Orders above MWK 10,000</Text>
-                <View style={[styles.offerCodePill, { backgroundColor: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.2)' }]}>
-                  <Text style={[styles.offerCode, { color: '#D1D5DB' }]}>Valid until Dec 31</Text>
+                <Text style={[styles.offerDesc, { color: '#DBEAFE' }]}>Orders above MWK 10,000</Text>
+                <View style={[styles.offerCodePill, { backgroundColor: 'rgba(255,255,255,0.15)', borderColor: 'rgba(255,255,255,0.3)' }]}>
+                  <Text style={[styles.offerCode, { color: '#FFFFFF' }]}>Valid until Dec 31</Text>
                 </View>
               </View>
               <Text style={{ fontSize: 44 }}>🛵</Text>
@@ -344,66 +370,33 @@ export default function HomeTab() {
 const styles = StyleSheet.create({
   container:     { flex: 1, backgroundColor: '#FFFFFF' },
   scrollContent: { paddingBottom: 24 },
-
-  // ── Hero ──────────────────────────────────────────────────
   hero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    marginHorizontal: 16,
-    marginTop: 16,
-    borderRadius: 18,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: '#F3F4F6',
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFF6FF',
+    marginHorizontal: 16, marginTop: 16, borderRadius: 18, padding: 22,
+    borderWidth: 1, borderColor: '#DBEAFE',
   },
   heroTextBlock: { flex: 1 },
-  heroGreeting:  { fontSize: 12, color: '#9CA3AF', fontWeight: '600', marginBottom: 5, letterSpacing: 0.5 },
-  heroTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#111827',
-    lineHeight: 30,
-    marginBottom: 8,
-    letterSpacing: -0.5,
-  },
-  heroSub:   { fontSize: 12, color: '#9CA3AF', fontWeight: '500', lineHeight: 18 },
+  heroGreeting:  { fontSize: 12, color: '#2563EB', fontWeight: '600', marginBottom: 5, letterSpacing: 0.5 },
+  heroTitle: { fontSize: 24, fontWeight: '800', color: '#111827', lineHeight: 30, marginBottom: 8, letterSpacing: -0.5 },
+  heroSub:   { fontSize: 12, color: '#6B7280', fontWeight: '500', lineHeight: 18 },
   heroEmoji: { fontSize: 54, marginLeft: 10 },
-
-  // ── Search ────────────────────────────────────────────────
   searchWrap: { paddingHorizontal: 16, marginTop: 14 },
   searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: 50,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    gap: 10,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB',
+    borderRadius: 14, paddingHorizontal: 14, height: 50, borderWidth: 1,
+    borderColor: '#E5E7EB', gap: 10,
   },
   searchInput: { flex: 1, fontSize: 14, color: '#111827', fontWeight: '500' },
-
-  // ── Section ───────────────────────────────────────────────
   section:          { paddingHorizontal: 16, paddingTop: 26 },
   sectionHeader:    { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 16 },
   sectionTitleWrap: { flex: 1 },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#111827',
-    letterSpacing: -0.4,
-  },
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: '#111827', letterSpacing: -0.4 },
   sectionSub: { fontSize: 11, color: '#9CA3AF', fontWeight: '500', marginTop: 2 },
   viewAllBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 12, paddingVertical: 6,
-    borderRadius: 20, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF',
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12,
+    paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#DBEAFE', backgroundColor: '#EFF6FF',
   },
-  viewAllText: { fontSize: 12, fontWeight: '700', color: '#374151' },
-
-  // ── Loading / Empty ───────────────────────────────────────
+  viewAllText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   loadingWrap: { height: 220, alignItems: 'center', justifyContent: 'center', gap: 12 },
   loadingText: { fontSize: 13, color: '#9CA3AF', fontWeight: '500' },
   emptyWrap: {
@@ -412,59 +405,29 @@ const styles = StyleSheet.create({
   },
   emptyTitle:   { fontSize: 15, fontWeight: '700', color: '#374151' },
   emptySub:     { fontSize: 13, color: '#9CA3AF' },
-  clearBtn:     { marginTop: 8, paddingHorizontal: 18, paddingVertical: 9, backgroundColor: '#111827', borderRadius: 20 },
+  clearBtn:     { marginTop: 8, paddingHorizontal: 18, paddingVertical: 9, backgroundColor: '#2563EB', borderRadius: 20 },
   clearBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-
-  // ── Horizontal Scroll ─────────────────────────────────────
   hScrollContent: { paddingRight: 16, gap: 14 },
-
-  // ── Meal Cards ─────────────────────────────────────────────
   mealCard: {
-    width: CARD_WIDTH,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.10,
-    shadowRadius: 12,
-    elevation: 5,
+    width: CARD_WIDTH, backgroundColor: '#FFFFFF', borderRadius: 16, overflow: 'hidden',
+    borderWidth: 1, borderColor: '#E5E7EB', shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.10, shadowRadius: 12, elevation: 5,
   },
-  // Large image — occupies the top 80% of the card so it's clearly visible
-  mealImage: {
-    width: '100%',
-    height: CARD_WIDTH * 0.88,
-    backgroundColor: '#F3F4F6',
-  },
+  mealImage: { width: '100%', height: CARD_WIDTH * 0.88, backgroundColor: '#F3F4F6' },
+  mealImagePlaceholder: { justifyContent: 'center', alignItems: 'center' },
   categoryPill: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    backgroundColor: 'rgba(0,0,0,0.52)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 20,
+    position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(37,99,235,0.85)',
+    paddingHorizontal: 9, paddingVertical: 4, borderRadius: 20,
   },
   categoryPillText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.3 },
   mealFooter:       { padding: 12, backgroundColor: '#FFFFFF' },
-  mealName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#111827',
-    marginBottom: 8,
-    letterSpacing: -0.2,
-  },
+  mealName: { fontSize: 14, fontWeight: '800', color: '#111827', marginBottom: 8, letterSpacing: -0.2 },
   mealPriceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  mealPrice:    { fontSize: 14, fontWeight: '800', color: '#374151' },
+  mealPrice:    { fontSize: 14, fontWeight: '800', color: '#2563EB' },
   mealAddBtn: {
-    width: 28, height: 28, borderRadius: 14,
-    backgroundColor: '#F3F4F6', alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: '#E5E7EB',
+    width: 28, height: 28, borderRadius: 14, backgroundColor: '#2563EB',
+    alignItems: 'center', justifyContent: 'center',
   },
-
-  // ── Category Cards ────────────────────────────────────────
   categoryCard: {
     alignItems: 'center', paddingVertical: 16, paddingHorizontal: 18,
     backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E5E7EB',
@@ -472,35 +435,29 @@ const styles = StyleSheet.create({
     minWidth: 88,
   },
   categoryIconWrap: {
-    width: 52, height: 52, borderRadius: 26, backgroundColor: '#F9FAFB',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 8,
-    borderWidth: 1, borderColor: '#E5E7EB',
+    width: 52, height: 52, borderRadius: 26, backgroundColor: '#EFF6FF',
+    alignItems: 'center', justifyContent: 'center', marginBottom: 8, borderWidth: 1, borderColor: '#DBEAFE',
   },
   categoryName: { fontSize: 11, fontWeight: '700', color: '#374151', textAlign: 'center' },
-
-  // ── Offer Cards ───────────────────────────────────────────
   offerCard: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB',
-    borderRadius: 16, padding: 18, borderWidth: 1, borderColor: '#E5E7EB',
-    justifyContent: 'space-between',
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFF6FF',
+    borderRadius: 16, padding: 18, borderWidth: 1, borderColor: '#DBEAFE', justifyContent: 'space-between',
   },
-  offerCardDark: { backgroundColor: '#111827', borderColor: '#111827' },
+  offerCardDark: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
   offerLeft:     { flex: 1, gap: 4 },
   offerBig:      { fontSize: 20, fontWeight: '900', color: '#111827', letterSpacing: -0.5 },
   offerDesc:     { fontSize: 12, color: '#6B7280', fontWeight: '500' },
   offerCodePill: {
     alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderRadius: 20,
-    paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: '#E5E7EB', marginTop: 6,
+    paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: '#DBEAFE', marginTop: 6,
   },
-  offerCode: { fontSize: 11, fontWeight: '800', color: '#374151', letterSpacing: 0.5 },
-
-  // ── Stats ─────────────────────────────────────────────────
+  offerCode: { fontSize: 11, fontWeight: '800', color: '#2563EB', letterSpacing: 0.5 },
   statsRow: { flexDirection: 'row', gap: 10 },
   statCard: {
-    flex: 1, backgroundColor: '#F9FAFB', borderRadius: 14, paddingVertical: 18,
-    alignItems: 'center', borderWidth: 1, borderColor: '#E5E7EB', gap: 4,
+    flex: 1, backgroundColor: '#EFF6FF', borderRadius: 14, paddingVertical: 18,
+    alignItems: 'center', borderWidth: 1, borderColor: '#DBEAFE', gap: 4,
   },
   statEmoji: { fontSize: 20, marginBottom: 2 },
-  statValue: { fontSize: 22, fontWeight: '900', color: '#111827', letterSpacing: -0.5 },
-  statLabel: { fontSize: 10, fontWeight: '600', color: '#9CA3AF', textAlign: 'center' },
+  statValue: { fontSize: 22, fontWeight: '900', color: '#2563EB', letterSpacing: -0.5 },
+  statLabel: { fontSize: 10, fontWeight: '600', color: '#6B7280', textAlign: 'center' },
 });

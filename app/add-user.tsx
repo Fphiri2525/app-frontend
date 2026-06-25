@@ -7,173 +7,135 @@ import {
   TextInput,
   StatusBar,
   Alert,
-  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { API_URL } from '../constants/api';
+
+// Must match backend allowedRoles array exactly (lowercase)
+const ROLES = ['manager', 'chef', 'waiter', 'cashier', 'delivery', 'driver', 'staff', 'admin'];
 
 export default function AddUserScreen() {
   const router = useRouter();
-  const [savePressed, setSavePressed] = useState(false);
-  const [cancelPressed, setCancelPressed] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isLoading,    setIsLoading]    = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm,  setShowConfirm]  = useState(false);
+  const [errors,       setErrors]       = useState<Record<string, string>>({});
 
+  // ✅ Field names match backend exactly: fullname, email, password, role, contact_info
   const [formData, setFormData] = useState({
-    fullName: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-    role: '',
-    contactInfo: '',
+    fullname:        '',
+    email:           '',
+    password:        '',
+    confirmPassword: '',  // only used for client-side validation, NOT sent to backend
+    role:            '',
+    contact_info:    '',
   });
 
-  const roles = ['Manager', 'Chef', 'Waiter', 'Cashier', 'Delivery'];
-
-  const handleInputChange = (field: string, value: string) => {
+  // ── Field updater ──────────────────────────────────────────────────────────
+  const handleChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     if (errors[field]) setErrors(prev => ({ ...prev, [field]: '' }));
   };
 
-  const validateForm = () => {
-    const newErrors: Record<string, string> = {};
+  // ── Validation ─────────────────────────────────────────────────────────────
+  const validate = (): boolean => {
+    const e: Record<string, string> = {};
 
-    if (!formData.fullName.trim()) newErrors.fullName = 'Full name is required';
-    if (!formData.email.trim()) newErrors.email = 'Email is required';
-    else if (!/\S+@\S+\.\S+/.test(formData.email)) newErrors.email = 'Email is invalid';
+    if (!formData.fullname.trim())
+      e.fullname = 'Full name is required';
 
-    if (!formData.password) newErrors.password = 'Password is required';
-    else if (formData.password.length < 6) newErrors.password = 'Password must be at least 6 characters';
+    if (!formData.email.trim())
+      e.email = 'Email is required';
+    else if (!/\S+@\S+\.\S+/.test(formData.email))
+      e.email = 'Enter a valid email address';
 
-    if (!formData.confirmPassword) newErrors.confirmPassword = 'Please confirm your password';
-    else if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = 'Passwords do not match';
+    if (!formData.password)
+      e.password = 'Password is required';
+    else if (formData.password.trim().length < 6)
+      e.password = 'Password must be at least 6 characters';
 
-    if (!formData.role) newErrors.role = 'Please select a role';
-    if (!formData.contactInfo.trim()) newErrors.contactInfo = 'Contact information is required';
+    // ✅ Compare trimmed values — prevents invisible whitespace false mismatch
+    if (!formData.confirmPassword)
+      e.confirmPassword = 'Please confirm your password';
+    else if (formData.password.trim() !== formData.confirmPassword.trim())
+      e.confirmPassword = 'Passwords do not match';
 
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    if (!formData.role)
+      e.role = 'Please select a role';
+
+    if (!formData.contact_info.trim())
+      e.contact_info = 'Contact information is required';
+
+    setErrors(e);
+    return Object.keys(e).length === 0;
   };
 
+  // ── Submit ─────────────────────────────────────────────────────────────────
   const handleSubmit = async () => {
-    if (!validateForm()) {
-      Alert.alert('Validation Error', 'Please fix the errors in the form');
-      return;
-    }
+    if (!validate()) return;
 
     setIsLoading(true);
-
     try {
-      // Updated to match Metro's IP address
-      const API_URL = 'http:///192.168.55::3000';
-
-      
-      // Try /api/users first (most common setup)
-      const endpoint = `${API_URL}/api/users`;
-      
-      console.log('📡 Attempting to connect to:', endpoint);
-      console.log('📦 Sending data:', {
-        fullname: formData.fullName,
-        email: formData.email,
-        role: formData.role,
-        contact_info: formData.contactInfo,
-      });
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 
+      // ✅ Correct endpoint: /api/users/register (not /api/users)
+      const response = await fetch(`${API_URL}/api/users/register`, {
+        method:  'POST',
+        headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
+          'Accept':       'application/json',
         },
+        // ✅ trim() on all text fields — root cause of password mismatch
+        // ✅ confirmPassword is NOT sent — backend doesn't need it
         body: JSON.stringify({
-          fullname: formData.fullName,
-          email: formData.email,
-          password: formData.password,
-          role: formData.role,
-          contact_info: formData.contactInfo,
+          fullname:     formData.fullname.trim(),
+          email:        formData.email.trim().toLowerCase(),
+          password:     formData.password.trim(),
+          role:         formData.role,
+          contact_info: formData.contact_info.trim(),
         }),
       });
 
-      console.log('✅ Response status:', response.status);
       const data = await response.json();
-      console.log('📥 Response data:', data);
-
-      // If /api/users returns 404, try /users instead
-      if (response.status === 404) {
-        console.log('⚠️ /api/users not found, trying /users...');
-        
-        const fallbackResponse = await fetch(`${API_URL}/users`, {
-          method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-          },
-          body: JSON.stringify({
-            fullname: formData.fullName,
-            email: formData.email,
-            password: formData.password,
-            role: formData.role,
-            contact_info: formData.contactInfo,
-          }),
-        });
-
-        const fallbackData = await fallbackResponse.json();
-        console.log('📥 Fallback response:', fallbackData);
-
-        if (!fallbackResponse.ok) {
-          throw new Error(fallbackData.message || `Server error: ${fallbackResponse.status}`);
-        }
-
-        Alert.alert('Success', 'User added successfully!', [
-          { text: 'OK', onPress: () => router.back() },
-        ]);
-        return;
-      }
 
       if (!response.ok) {
-        throw new Error(data.message || `Server error: ${response.status}`);
+        // Shows server message directly e.g. "Email address already in use."
+        Alert.alert('Error', data.message || `Server error: ${response.status}`);
+        return;
       }
 
       Alert.alert('Success', 'User added successfully!', [
         { text: 'OK', onPress: () => router.back() },
       ]);
-      
+
     } catch (error) {
-      console.error('❌ Error details:', error);
-      
       if (error instanceof TypeError && error.message.includes('Network request failed')) {
         Alert.alert(
-          'Connection Failed', 
-          'Cannot connect to server. Please check:\n\n' +
-          '• Backend server is running on port 3000\n' +
-          '• Phone and computer on same WiFi\n' +
-          '• Firewall allows port 3000\n' +
-          '• API URL: http://192.168.94.144:3000'
+          'Connection Failed',
+          `Cannot connect to server.\n\nCheck:\n• Backend running on port 3000\n• Same WiFi network\n• Firewall allows port 3000\n• API URL: ${API_URL}`,
         );
       } else {
-        Alert.alert(
-          'Error', 
-          error instanceof Error ? error.message : 'Failed to add user'
-        );
+        Alert.alert('Error', error instanceof Error ? error.message : 'Failed to add user');
       }
     } finally {
       setIsLoading(false);
     }
   };
 
+  // ── UI ─────────────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-      
+
       <SafeAreaView edges={['top']} style={styles.stickyHeader}>
         <View style={styles.headerContent}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
             <Ionicons name="arrow-back" size={24} color="#000" />
           </TouchableOpacity>
           <Text style={styles.title}>Add New User</Text>
-          <View style={{ width: 24 }} />
+          <View style={{ width: 32 }} />
         </View>
       </SafeAreaView>
 
@@ -183,141 +145,189 @@ export default function AddUserScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.formContainer}>
-          {/* Full Name */}
+
+          {/* ── Full Name ── */}
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Full Name</Text>
+            <Text style={styles.inputLabel}>
+              Full Name <Text style={styles.required}>*</Text>
+            </Text>
             <TextInput
-              style={[styles.input, errors.fullName && styles.inputError]}
-              placeholder="Enter full name"
-              value={formData.fullName}
-              onChangeText={text => handleInputChange('fullName', text)}
+              style={[styles.input, errors.fullname && styles.inputError]}
+              placeholder="e.g. John Doe"
+              placeholderTextColor="#aaa"
+              value={formData.fullname}
+              onChangeText={v => handleChange('fullname', v)}
+              autoCapitalize="words"
               editable={!isLoading}
             />
-            {errors.fullName && <Text style={styles.errorText}>{errors.fullName}</Text>}
+            {errors.fullname ? <Text style={styles.errorText}>{errors.fullname}</Text> : null}
           </View>
 
-          {/* Email */}
+          {/* ── Email ── */}
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Email Address</Text>
+            <Text style={styles.inputLabel}>
+              Email Address <Text style={styles.required}>*</Text>
+            </Text>
             <TextInput
               style={[styles.input, errors.email && styles.inputError]}
-              placeholder="Enter email address"
+              placeholder="e.g. john@example.com"
+              placeholderTextColor="#aaa"
               keyboardType="email-address"
               autoCapitalize="none"
               value={formData.email}
-              onChangeText={text => handleInputChange('email', text)}
+              onChangeText={v => handleChange('email', v)}
               editable={!isLoading}
             />
-            {errors.email && <Text style={styles.errorText}>{errors.email}</Text>}
+            {errors.email ? <Text style={styles.errorText}>{errors.email}</Text> : null}
           </View>
 
-          {/* Password */}
+          {/* ── Password ── */}
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Password</Text>
-            <TextInput
-              style={[styles.input, errors.password && styles.inputError]}
-              placeholder="Enter password"
-              secureTextEntry
-              value={formData.password}
-              onChangeText={text => handleInputChange('password', text)}
-              editable={!isLoading}
-            />
-            {errors.password && <Text style={styles.errorText}>{errors.password}</Text>}
-          </View>
-
-          {/* Confirm Password */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Confirm Password</Text>
-            <TextInput
-              style={[styles.input, errors.confirmPassword && styles.inputError]}
-              placeholder="Confirm password"
-              secureTextEntry
-              value={formData.confirmPassword}
-              onChangeText={text => handleInputChange('confirmPassword', text)}
-              editable={!isLoading}
-            />
-            {errors.confirmPassword && <Text style={styles.errorText}>{errors.confirmPassword}</Text>}
-          </View>
-
-          {/* Role */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Role</Text>
-            <View style={styles.roleContainer}>
-              {roles.map(role => (
-                <TouchableOpacity
-                  key={role}
-                  style={[
-                    styles.roleButton,
-                    formData.role === role && styles.roleButtonSelected,
-                    isLoading && styles.disabledButton,
-                  ]}
-                  onPress={() => handleInputChange('role', role)}
-                  disabled={isLoading}
-                >
-                  <Text
-                    style={[
-                      styles.roleButtonText,
-                      formData.role === role && styles.roleButtonTextSelected,
-                    ]}
-                  >
-                    {role}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+            <Text style={styles.inputLabel}>
+              Password <Text style={styles.required}>*</Text>
+            </Text>
+            <View style={[styles.inputRow, errors.password && styles.inputError]}>
+              <TextInput
+                style={styles.inputFlex}
+                placeholder="Min. 6 characters"
+                placeholderTextColor="#aaa"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                value={formData.password}
+                onChangeText={v => handleChange('password', v)}
+                editable={!isLoading}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword(s => !s)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={18} color="#888"
+                />
+              </TouchableOpacity>
             </View>
-            {errors.role && <Text style={styles.errorText}>{errors.role}</Text>}
+            {errors.password ? <Text style={styles.errorText}>{errors.password}</Text> : null}
           </View>
 
-          {/* Contact Info */}
+          {/* ── Confirm Password ── */}
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Contact Information</Text>
+            <Text style={styles.inputLabel}>
+              Confirm Password <Text style={styles.required}>*</Text>
+            </Text>
+            <View style={[styles.inputRow, errors.confirmPassword && styles.inputError]}>
+              <TextInput
+                style={styles.inputFlex}
+                placeholder="Re-enter password"
+                placeholderTextColor="#aaa"
+                secureTextEntry={!showConfirm}
+                autoCapitalize="none"
+                value={formData.confirmPassword}
+                onChangeText={v => handleChange('confirmPassword', v)}
+                editable={!isLoading}
+              />
+              <TouchableOpacity
+                onPress={() => setShowConfirm(s => !s)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons
+                  name={showConfirm ? 'eye-off-outline' : 'eye-outline'}
+                  size={18} color="#888"
+                />
+              </TouchableOpacity>
+            </View>
+            {errors.confirmPassword
+              ? <Text style={styles.errorText}>{errors.confirmPassword}</Text>
+              : null}
+          </View>
+
+          {/* ── Role ── */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>
+              Role <Text style={styles.required}>*</Text>
+            </Text>
+            <View style={styles.roleContainer}>
+              {ROLES.map(role => {
+                const selected = formData.role === role;
+                return (
+                  <TouchableOpacity
+                    key={role}
+                    style={[
+                      styles.roleButton,
+                      selected      && styles.roleButtonSelected,
+                      isLoading     && styles.disabledButton,
+                    ]}
+                    onPress={() => handleChange('role', role)}
+                    disabled={isLoading}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.roleButtonText, selected && styles.roleButtonTextSelected]}>
+                      {role.charAt(0).toUpperCase() + role.slice(1)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {errors.role ? <Text style={styles.errorText}>{errors.role}</Text> : null}
+          </View>
+
+          {/* ── Contact Info ── */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>
+              Contact Information <Text style={styles.required}>*</Text>
+            </Text>
             <TextInput
-              style={[styles.input, errors.contactInfo && styles.inputError]}
-              placeholder="Enter phone number"
+              style={[styles.input, errors.contact_info && styles.inputError]}
+              placeholder="e.g. +265 999 123 456"
+              placeholderTextColor="#aaa"
               keyboardType="phone-pad"
-              value={formData.contactInfo}
-              onChangeText={text => handleInputChange('contactInfo', text)}
+              value={formData.contact_info}
+              onChangeText={v => handleChange('contact_info', v)}
               editable={!isLoading}
             />
-            {errors.contactInfo && <Text style={styles.errorText}>{errors.contactInfo}</Text>}
+            {errors.contact_info
+              ? <Text style={styles.errorText}>{errors.contact_info}</Text>
+              : null}
           </View>
 
-          {/* Buttons */}
+          {/* ── Buttons ── */}
           <View style={styles.actionButtons}>
             <TouchableOpacity
-              style={[styles.cancelButton, cancelPressed && styles.cancelButtonPressed, isLoading && styles.disabledButton]}
+              style={[styles.cancelButton, isLoading && styles.disabledButton]}
               onPress={() => router.back()}
-              onPressIn={() => setCancelPressed(true)}
-              onPressOut={() => setCancelPressed(false)}
               disabled={isLoading}
+              activeOpacity={0.7}
             >
-              <Text style={[styles.cancelButtonText, cancelPressed && styles.cancelButtonTextPressed]}>
-                Cancel
-              </Text>
+              <Text style={styles.cancelButtonText}>Cancel</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.saveButton, savePressed && styles.saveButtonPressed, isLoading && styles.disabledButton]}
+              style={[styles.saveButton, isLoading && styles.disabledButton]}
               onPress={handleSubmit}
-              onPressIn={() => setSavePressed(true)}
-              onPressOut={() => setSavePressed(false)}
               disabled={isLoading}
+              activeOpacity={0.85}
             >
-              <Text style={[styles.saveButtonText, savePressed && styles.saveButtonTextPressed]}>
-                {isLoading ? 'Adding...' : 'Save User'}
-              </Text>
+              {isLoading
+                ? <ActivityIndicator color="#fff" size="small" />
+                : <Text style={styles.saveButtonText}>Save User</Text>
+              }
             </TouchableOpacity>
           </View>
-        </View>
 
-        <View style={styles.bottomPadding} />
+        </View>
+        <View style={{ height: 80 }} />
       </ScrollView>
     </View>
   );
 }
 
+// ── Styles ─────────────────────────────────────────────────────────────────────
+// Color scheme: pure black / white / grayscale only (no accent colors).
+// Error states still use red since that's a semantic/functional color
+// (validation feedback), not a brand accent — flag if you'd like that
+// changed to black/gray too.
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+  container:    { flex: 1, backgroundColor: '#fff' },
   stickyHeader: {
     backgroundColor: '#fff',
     borderBottomWidth: 1,
@@ -325,35 +335,42 @@ const styles = StyleSheet.create({
     zIndex: 1000,
   },
   headerContent: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingHorizontal: 16, paddingVertical: 12,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
   },
   backButton: { padding: 4 },
-  title: { fontSize: 18, fontWeight: '600', color: '#000', textAlign: 'center' },
-  scrollContent: { flexGrow: 1, paddingBottom: 80 },
+  title:      { fontSize: 18, fontWeight: '700', color: '#000' },
+
+  scrollContent: { flexGrow: 1 },
   formContainer: { padding: 20 },
-  inputGroup: { marginBottom: 24 },
-  inputLabel: { fontSize: 14, fontWeight: '600', marginBottom: 8 },
-  input: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e0e0e0', borderRadius: 8, padding: 14, fontSize: 14 },
-  inputError: { borderColor: '#ef4444' },
-  errorText: { color: '#ef4444', fontSize: 12, marginTop: 4 },
-  roleContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  roleButton: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e0e0e0', borderRadius: 8 },
-  roleButtonSelected: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
-  roleButtonText: { fontSize: 13, color: '#666', fontWeight: '500' },
-  roleButtonTextSelected: { color: '#fff' },
-  actionButtons: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 32, gap: 12 },
-  cancelButton: { flex: 1, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e0e0e0', borderRadius: 8, padding: 16, alignItems: 'center' },
-  cancelButtonPressed: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
-  cancelButtonText: { fontSize: 16, fontWeight: '600', color: '#666' },
-  cancelButtonTextPressed: { color: '#fff' },
-  saveButton: { flex: 1, backgroundColor: '#fff', borderWidth: 1, borderColor: '#3b82f6', borderRadius: 8, padding: 16, alignItems: 'center' },
-  saveButtonPressed: { backgroundColor: '#3b82f6', borderColor: '#3b82f6' },
-  saveButtonText: { fontSize: 16, fontWeight: '600', color: '#3b82f6' },
-  saveButtonTextPressed: { color: '#fff' },
-  disabledButton: { opacity: 0.5 },
-  bottomPadding: { height: 80 },
+
+  inputGroup: { marginBottom: 22 },
+  inputLabel: { fontSize: 14, fontWeight: '600', color: '#222', marginBottom: 8 },
+  required:   { color: '#000' },
+
+  input: {
+    backgroundColor: '#fafafa', borderWidth: 1, borderColor: '#e0e0e0',
+    borderRadius: 8, padding: 14, fontSize: 14, color: '#111',
+  },
+  inputRow: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#fafafa', borderWidth: 1, borderColor: '#e0e0e0',
+    borderRadius: 8, paddingHorizontal: 14, paddingVertical: 12,
+  },
+  inputFlex:  { flex: 1, fontSize: 14, color: '#111', padding: 0 },
+  inputError: { borderColor: '#ef4444', backgroundColor: '#fff5f5' },
+  errorText:  { color: '#ef4444', fontSize: 12, marginTop: 5 },
+
+  roleContainer:          { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  roleButton:             { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e0e0e0', borderRadius: 8 },
+  roleButtonSelected:     { backgroundColor: '#000', borderColor: '#000' },
+  roleButtonText:         { fontSize: 13, color: '#555', fontWeight: '500' },
+  roleButtonTextSelected: { color: '#fff', fontWeight: '700' },
+
+  actionButtons:    { flexDirection: 'row', gap: 12, marginTop: 32 },
+  cancelButton:     { flex: 1, borderWidth: 1, borderColor: '#e0e0e0', borderRadius: 8, padding: 16, alignItems: 'center', backgroundColor: '#fff' },
+  cancelButtonText: { fontSize: 15, fontWeight: '600', color: '#555' },
+  saveButton:       { flex: 1, backgroundColor: '#000', borderRadius: 8, padding: 16, alignItems: 'center' },
+  saveButtonText:   { fontSize: 15, fontWeight: '700', color: '#fff' },
+  disabledButton:   { opacity: 0.5 },
 });

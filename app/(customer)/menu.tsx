@@ -1,116 +1,100 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Text, 
-  View, 
-  StyleSheet, 
-  TouchableOpacity, 
-  Image, 
+import {
+  Text,
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  Image,
   ScrollView,
   ActivityIndicator,
-  Alert,
-  Modal,
   Dimensions,
-  Platform,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useCustomerLayout } from './_layout';
+import { API_URL } from '../../constants/api';
 
 const { width } = Dimensions.get('window');
+const CARD_WIDTH = (width - 48) / 2;
 
+// ─── Types ────────────────────────────────────────────────
 type MenuItem = {
   id: string;
   name: string;
   description: string;
   category: string;
-  price: string;
+  price: number;
   available: boolean;
   photo: string | null;
-  image?: string | null;
 };
 
-type OrderItem = {
+export type CartItem = {
   id: string;
   name: string;
-  price: string;
+  price: number;
   quantity: number;
   photo: string | null;
 };
 
+// ─── Helpers ──────────────────────────────────────────────
+const fmt = (n: number) => `MWK ${n.toLocaleString()}`;
+
+const resolveImage = (item: any): string | null => {
+  const raw = item.image || item.photo || null;
+  if (!raw || raw.startsWith('file://')) return null;
+  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+  if (raw.startsWith('/')) return `${API_URL}${raw}`;
+  return `${API_URL}/uploads/${encodeURIComponent(raw)}`;
+};
+
+const CATEGORIES = [
+  { id: 'All',       label: 'All',       icon: 'grid-outline'      },
+  { id: 'Breakfast', label: 'Breakfast', icon: 'cafe-outline'       },
+  { id: 'Lunch',     label: 'Lunch',     icon: 'restaurant-outline' },
+  { id: 'Supper',    label: 'Supper',    icon: 'moon-outline'       },
+] as const;
+
+// ─── Screen ───────────────────────────────────────────────
 export default function CustomerMenu() {
-  const router = useRouter();
-  const { openSidebar } = useCustomerLayout();
-  const insets = useSafeAreaInsets();
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const router  = useRouter();
+  const insets  = useSafeAreaInsets();
+
+  const [menuItems,        setMenuItems]        = useState<MenuItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [isFetching, setIsFetching] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
-  const [orderModalVisible, setOrderModalVisible] = useState(false);
-  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
+  const [isFetching,       setIsFetching]       = useState(true);
+  const [error,            setError]            = useState<string | null>(null);
+  const [cart,             setCart]             = useState<CartItem[]>([]);
+  const [imageErrors,      setImageErrors]      = useState<Record<string, boolean>>({});
 
-  const categories = ['All', 'Breakfast', 'Lunch', 'Supper'];
-  const API_URL = 'http://192.168.142.144:3000';
-
-  useEffect(() => {
-    fetchMenuItems();
-  }, []);
+  useEffect(() => { fetchMenuItems(); }, []);
 
   const fetchMenuItems = async () => {
     try {
       setIsFetching(true);
       setError(null);
-
       const response = await fetch(`${API_URL}/api/menu`, {
         method: 'GET',
-        headers: { 'Accept': 'application/json' },
+        headers: { Accept: 'application/json' },
       });
-
       const result = await response.json();
-      console.log('📥 Raw API response sample:', result.data?.[0]);
-
-      if (result.success && result.data && result.data.length > 0) {
-        const transformedData = result.data.map((item: any) => {
-          let imagePath = item.image || item.photo || null;
-          const isLocalFile = imagePath && imagePath.startsWith('file://');
-          let displayImage = null;
-          
-          if (!isLocalFile && imagePath) {
-            if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-              displayImage = imagePath;
-            } 
-            else if (imagePath.startsWith('/')) {
-              displayImage = `${API_URL}${imagePath}`;
-            }
-            else if (imagePath && !imagePath.includes('file://')) {
-              displayImage = `${API_URL}/uploads/${encodeURIComponent(imagePath)}`;
-            }
-          }
-          
-          console.log(`📸 Item: ${item.name}, Image path: ${imagePath}, Display: ${displayImage}`);
-          
-          return {
-            id: item.id?.toString(),
-            name: item.name || item.foodname || 'Unnamed Item',
-            description: item.description || 'Freshly prepared with quality ingredients',
-            category: item.category || 'Lunch',
-            price: `MWK ${parseFloat(item.price || 0).toLocaleString()}`,
-            available: Boolean(item.available),
-            photo: displayImage,
-            image: item.image,
-          };
-        });
-
-        const availableItems = transformedData.filter((item: MenuItem) => item.available);
-        setMenuItems(availableItems);
-        console.log(`✅ Loaded ${availableItems.length} available items`);
+      if (result.success && result.data?.length > 0) {
+        const items: MenuItem[] = result.data
+          .filter((i: any) => Boolean(i.available))
+          .map((i: any) => ({
+            id:          i.id?.toString() ?? Date.now().toString(),
+            name:        i.name || i.foodname || 'Unnamed Item',
+            description: i.description || 'Freshly prepared with quality ingredients',
+            category:    i.category || 'Lunch',
+            price:       parseFloat(i.price || 0),
+            available:   true,
+            photo:       resolveImage(i),
+          }));
+        setMenuItems(items);
       } else {
         setMenuItems([]);
         setError('No menu items available right now.');
       }
-    } catch (error) {
-      console.error('❌ Error fetching menu:', error);
+    } catch {
       setMenuItems([]);
       setError('Could not load menu. Please check your connection.');
     } finally {
@@ -118,243 +102,173 @@ export default function CustomerMenu() {
     }
   };
 
-  const handleImageError = (itemId: string, itemName: string) => {
-    console.log(`❌ Image failed to load for: ${itemName}`);
-    setImageErrors(prev => ({ ...prev, [itemId]: true }));
-  };
-
-  const filteredItems = selectedCategory === 'All'
-    ? menuItems
-    : menuItems.filter(item => item.category === selectedCategory);
-
   const addToCart = (item: MenuItem) => {
-    setOrderItems(prev => {
-      const existing = prev.find(o => o.id === item.id);
+    setCart(prev => {
+      const existing = prev.find(c => c.id === item.id);
       if (existing) {
-        return prev.map(o =>
-          o.id === item.id ? { ...o, quantity: o.quantity + 1 } : o
-        );
+        return prev.map(c => c.id === item.id ? { ...c, quantity: c.quantity + 1 } : c);
       }
       return [...prev, { id: item.id, name: item.name, price: item.price, quantity: 1, photo: item.photo }];
     });
-    Alert.alert('Added!', `${item.name} added to cart`, [{ text: 'OK' }]);
   };
 
-  const updateQuantity = (id: string, change: number) => {
-    setOrderItems(prev =>
-      prev
-        .map(item => item.id === id ? { ...item, quantity: item.quantity + change } : item)
-        .filter(item => item.quantity > 0)
+  const decreaseQty = (id: string) => {
+    setCart(prev =>
+      prev.map(c => c.id === id ? { ...c, quantity: c.quantity - 1 } : c)
+          .filter(c => c.quantity > 0)
     );
   };
 
-  const removeItem = (id: string) => {
-    Alert.alert('Remove Item', 'Remove this item from your cart?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => setOrderItems(prev => prev.filter(i => i.id !== id)) },
-    ]);
-  };
+  const getItemQty    = (id: string) => cart.find(c => c.id === id)?.quantity ?? 0;
+  const cartCount     = cart.reduce((s, c) => s + c.quantity, 0);
+  const cartTotal     = cart.reduce((s, c) => s + c.price * c.quantity, 0);
+  const getCatCount   = (id: string) =>
+    id === 'All' ? menuItems.length : menuItems.filter(i => i.category === id).length;
 
-  const parsePrice = (price: string) =>
-    parseFloat(price.replace('MWK ', '').replace(/,/g, ''));
+  const filtered =
+    selectedCategory === 'All'
+      ? menuItems
+      : menuItems.filter(i => i.category === selectedCategory);
 
-  const calculateTotal = () =>
-    orderItems.reduce((total, item) => total + parsePrice(item.price) * item.quantity, 0);
+  const goToCart = () =>
+    router.push({ pathname: './cart', params: { cartItems: JSON.stringify(cart) } });
 
-  const getTotalItems = () =>
-    orderItems.reduce((count, item) => count + item.quantity, 0);
+  // ── Card ──────────────────────────────────────────────
+  const renderCard = (item: MenuItem) => {
+    const qty         = getItemQty(item.id);
+    const hasImgError = imageErrors[item.id];
+    const showPhoto   = item.photo && !hasImgError;
 
-  const renderMenuItem = (item: MenuItem) => {
-    const hasImageError = imageErrors[item.id];
-    const hasValidImage = item.photo && !hasImageError;
-    
     return (
-      <View style={styles.menuItem} key={item.id}>
-        {hasValidImage ? (
-          <Image 
-            source={{ uri: item.photo }} 
-            style={styles.itemPhoto}
-            onError={() => handleImageError(item.id, item.name)}
-          />
-        ) : (
-          <View style={[styles.itemPhoto, styles.itemPhotoPlaceholder]}>
-            <Ionicons name="fast-food-outline" size={36} color="#9CA3AF" />
-          </View>
-        )}
-        <View style={styles.itemDetails}>
-          <Text style={styles.itemName}>{item.name}</Text>
-          <Text style={styles.itemDescription} numberOfLines={2}>{item.description}</Text>
-          <View style={styles.itemFooter}>
-            <Text style={styles.itemPrice}>{item.price}</Text>
-            <TouchableOpacity style={styles.addButton} onPress={() => addToCart(item)}>
-              <Ionicons name="add-circle" size={30} color="#2563EB" />
-            </TouchableOpacity>
+      <View style={styles.card} key={item.id}>
+        <View style={styles.cardImageWrap}>
+          {showPhoto ? (
+            <Image
+              source={{ uri: item.photo! }}
+              style={styles.cardImage}
+              onError={() => setImageErrors(p => ({ ...p, [item.id]: true }))}
+            />
+          ) : (
+            <View style={styles.cardImagePlaceholder}>
+              <Ionicons name="fast-food-outline" size={34} color="#BFDBFE" />
+            </View>
+          )}
+          <View style={styles.catPill}>
+            <Text style={styles.catPillText}>{item.category}</Text>
           </View>
         </View>
-      </View>
-    );
-  };
 
-  const renderOrderItem = (item: OrderItem) => (
-    <View style={styles.orderItem} key={item.id}>
-      <View style={styles.orderItemInfo}>
-        <Text style={styles.orderItemName}>{item.name}</Text>
-        <Text style={styles.orderItemPrice}>{item.price}</Text>
-      </View>
-      <View style={styles.orderItemControls}>
-        <TouchableOpacity style={styles.quantityButton} onPress={() => updateQuantity(item.id, -1)}>
-          <Ionicons name="remove" size={16} color="#2563EB" />
-        </TouchableOpacity>
-        <Text style={styles.quantityText}>{item.quantity}</Text>
-        <TouchableOpacity style={styles.quantityButton} onPress={() => updateQuantity(item.id, 1)}>
-          <Ionicons name="add" size={16} color="#2563EB" />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.removeButton} onPress={() => removeItem(item.id)}>
-          <Ionicons name="trash-outline" size={18} color="#DC2626" />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
+        <View style={styles.cardBody}>
+          <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>
+          <Text style={styles.cardDesc} numberOfLines={2}>{item.description}</Text>
 
-  return (
-    <View style={styles.container}>
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <TouchableOpacity onPress={openSidebar} style={styles.menuButton}>
-              <Ionicons name="menu-outline" size={24} color="#111827" />
-            </TouchableOpacity>
-            <Text style={styles.title}>Our Menu</Text>
-          </View>
-          <TouchableOpacity onPress={() => setOrderModalVisible(true)} style={styles.cartButton}>
-            <Ionicons name="cart-outline" size={24} color="#111827" />
-            {getTotalItems() > 0 && (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{getTotalItems()}</Text>
+          <View style={styles.cardFooter}>
+            <Text style={styles.cardPrice}>{fmt(item.price)}</Text>
+
+            {qty === 0 ? (
+              <TouchableOpacity style={styles.addBtn} onPress={() => addToCart(item)} activeOpacity={0.8}>
+                <Ionicons name="add" size={18} color="#ffffff" />
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.qtyRow}>
+                <TouchableOpacity style={styles.qtyBtn} onPress={() => decreaseQty(item.id)} activeOpacity={0.8}>
+                  <Ionicons name="remove" size={13} color="#2563EB" />
+                </TouchableOpacity>
+                <Text style={styles.qtyText}>{qty}</Text>
+                <TouchableOpacity style={styles.qtyBtn} onPress={() => addToCart(item)} activeOpacity={0.8}>
+                  <Ionicons name="add" size={13} color="#2563EB" />
+                </TouchableOpacity>
               </View>
             )}
-          </TouchableOpacity>
+          </View>
         </View>
+      </View>
+    );
+  };
 
-        {/* Category Filter */}
-        <View style={styles.categoriesContainer}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {categories.map((category) => (
+  return (
+    <View style={styles.root}>
+      {/* Category bar */}
+      <View style={styles.catBar}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catScroll}>
+          {CATEGORIES.map(cat => {
+            const active = selectedCategory === cat.id;
+            return (
               <TouchableOpacity
-                key={category}
-                style={[styles.categoryButton, selectedCategory === category && styles.categoryButtonActive]}
-                onPress={() => setSelectedCategory(category)}
+                key={cat.id}
+                style={[styles.catChip, active && styles.catChipActive]}
+                onPress={() => setSelectedCategory(cat.id)}
+                activeOpacity={0.8}
               >
-                <Text style={[styles.categoryText, selectedCategory === category && styles.categoryTextActive]}>
-                  {category}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Menu Items */}
-        {isFetching ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color="#2563EB" />
-            <Text style={styles.centerText}>Loading menu...</Text>
-          </View>
-        ) : error ? (
-          <View style={styles.center}>
-            <Ionicons name="restaurant-outline" size={56} color="#D1D5DB" />
-            <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={fetchMenuItems}>
-              <Ionicons name="refresh-outline" size={16} color="#2563EB" />
-              <Text style={styles.retryText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : filteredItems.length === 0 ? (
-          <View style={styles.center}>
-            <Ionicons name="search-outline" size={56} color="#D1D5DB" />
-            <Text style={styles.errorText}>No items in this category</Text>
-          </View>
-        ) : (
-          <ScrollView style={styles.menuList} showsVerticalScrollIndicator={false}>
-            <View style={styles.menuGrid}>
-              {filteredItems.map(renderMenuItem)}
-            </View>
-            {/* Add bottom padding to account for floating button */}
-            <View style={{ height: orderItems.length > 0 ? 100 : 20 }} />
-          </ScrollView>
-        )}
-
-        {/* Cart Modal */}
-        <Modal
-          animationType="slide"
-          transparent={true}
-          visible={orderModalVisible}
-          onRequestClose={() => setOrderModalVisible(false)}
-        >
-          <TouchableOpacity
-            style={styles.modalContainer}
-            activeOpacity={1}
-            onPress={() => setOrderModalVisible(false)}
-          >
-            <TouchableOpacity activeOpacity={1} onPress={() => {}}>
-              <View style={styles.modalContent}>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Your Cart</Text>
-                  <TouchableOpacity onPress={() => setOrderModalVisible(false)}>
-                    <Ionicons name="close" size={24} color="#6B7280" />
-                  </TouchableOpacity>
+                <Ionicons name={cat.icon as any} size={13} color={active ? '#ffffff' : '#2563EB'} />
+                <Text style={[styles.catLabel, active && styles.catLabelActive]}>{cat.label}</Text>
+                <View style={[styles.catBadge, active && styles.catBadgeActive]}>
+                  <Text style={[styles.catBadgeText, active && styles.catBadgeTextActive]}>
+                    {getCatCount(cat.id)}
+                  </Text>
                 </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
-                {orderItems.length === 0 ? (
-                  <View style={styles.emptyOrder}>
-                    <Ionicons name="cart-outline" size={64} color="#D1D5DB" />
-                    <Text style={styles.emptyOrderText}>Your cart is empty</Text>
-                    <Text style={styles.emptyOrderSubtext}>Add items from the menu</Text>
-                  </View>
-                ) : (
-                  <>
-                    <ScrollView style={styles.orderList}>
-                      {orderItems.map(renderOrderItem)}
-                    </ScrollView>
-                    <View style={styles.orderSummary}>
-                      <View style={styles.totalRow}>
-                        <Text style={styles.totalLabel}>Subtotal:</Text>
-                        <Text style={styles.totalAmount}>MWK {calculateTotal().toLocaleString()}</Text>
-                      </View>
-                      <TouchableOpacity
-                        style={styles.checkoutButton}
-                        onPress={() => {
-                          setOrderModalVisible(false);
-                          router.push({
-                            pathname: './cart',
-                            params: { cartItems: JSON.stringify(orderItems) },
-                          });
-                        }}
-                      >
-                        <Text style={styles.checkoutButtonText}>Proceed to Cart →</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </>
-                )}
-              </View>
-            </TouchableOpacity>
+      {/* Content */}
+      {isFetching ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color="#2563EB" />
+          <Text style={styles.centerText}>Loading menu…</Text>
+        </View>
+      ) : error ? (
+        <View style={styles.center}>
+          <View style={styles.emptyCircle}>
+            <Ionicons name="restaurant-outline" size={40} color="#93C5FD" />
+          </View>
+          <Text style={styles.emptyTitle}>{error}</Text>
+          <Text style={styles.emptySubtitle}>Check your server connection</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={fetchMenuItems} activeOpacity={0.8}>
+            <Ionicons name="refresh-outline" size={15} color="#2563EB" />
+            <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
-        </Modal>
-      </SafeAreaView>
-
-      {/* Floating Cart Button - MOVED OUTSIDE SafeAreaView */}
-      {orderItems.length > 0 && (
-        <TouchableOpacity 
-          style={[
-            styles.floatingButton, 
-            { bottom: insets.bottom > 0 ? insets.bottom + 20 : 20 }
-          ]} 
-          onPress={() => setOrderModalVisible(true)}
+        </View>
+      ) : filtered.length === 0 ? (
+        <View style={styles.center}>
+          <View style={styles.emptyCircle}>
+            <Ionicons name="search-outline" size={40} color="#93C5FD" />
+          </View>
+          <Text style={styles.emptyTitle}>No items in this category</Text>
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.grid,
+            { paddingBottom: cart.length > 0 ? insets.bottom + 100 : insets.bottom + 24 },
+          ]}
         >
-          <View style={styles.floatingButtonContent}>
-            <Ionicons name="cart" size={22} color="#fff" />
-            <Text style={styles.floatingButtonText}>View Cart ({getTotalItems()})</Text>
-            <Text style={styles.floatingButtonPrice}>MWK {calculateTotal().toLocaleString()}</Text>
+          <View style={styles.gridInner}>
+            {filtered.map(renderCard)}
+            {filtered.length % 2 !== 0 && <View style={{ width: CARD_WIDTH }} />}
+          </View>
+        </ScrollView>
+      )}
+
+      {/* Floating cart bar — navigates DIRECTLY to cart */}
+      {cart.length > 0 && (
+        <TouchableOpacity
+          style={[styles.cartBar, { bottom: insets.bottom > 0 ? insets.bottom + 12 : 20 }]}
+          onPress={goToCart}
+          activeOpacity={0.92}
+        >
+          <View style={styles.cartBarLeft}>
+            <View style={styles.cartBadge}>
+              <Text style={styles.cartBadgeText}>{cartCount}</Text>
+            </View>
+            <Text style={styles.cartBarLabel}>View Cart</Text>
+          </View>
+          <View style={styles.cartBarRight}>
+            <Text style={styles.cartBarTotal}>{fmt(cartTotal)}</Text>
+            <Ionicons name="arrow-forward" size={16} color="#ffffff" />
           </View>
         </TouchableOpacity>
       )}
@@ -362,319 +276,88 @@ export default function CustomerMenu() {
   );
 }
 
+// ─── Styles (blue & white only) ────────────────────────────
 const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    backgroundColor: '#FFFFFF'
-  },
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#FFFFFF'
-  },
-  header: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center', 
-    paddingHorizontal: 16, 
-    paddingVertical: 16, 
+  root: { flex: 1, backgroundColor: '#F8FAFF' },
+
+  // Category bar
+  catBar:             { backgroundColor: '#FFFFFF', paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#EFF6FF' },
+  catScroll:          { paddingHorizontal: 16, gap: 8 },
+  catChip:            { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#F0F7FF', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 100, borderWidth: 1, borderColor: '#DBEAFE' },
+  catChipActive:      { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+  catLabel:           { fontSize: 13, fontWeight: '600', color: '#2563EB' },
+  catLabelActive:     { color: '#FFFFFF' },
+  catBadge:           { backgroundColor: '#DBEAFE', paddingHorizontal: 7, paddingVertical: 1, borderRadius: 100, minWidth: 20, alignItems: 'center' },
+  catBadgeActive:     { backgroundColor: 'rgba(255,255,255,0.25)' },
+  catBadgeText:       { fontSize: 11, fontWeight: '700', color: '#2563EB' },
+  catBadgeTextActive: { color: '#FFFFFF' },
+
+  // Grid
+  grid:      { paddingTop: 16 },
+  gridInner: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 16, gap: 16 },
+
+  // Card
+  card: {
+    width: CARD_WIDTH,
     backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1, 
-    borderBottomColor: '#F3F4F6'
-  },
-  menuButton: {
-    padding: 8,
-  },
-  cartButton: {
-    padding: 8,
-    position: 'relative',
-  },
-  title: { 
-    fontSize: 22, 
-    fontWeight: '700', 
-    color: '#111827' 
-  },
-  badge: { 
-    position: 'absolute', 
-    top: 0, 
-    right: 0, 
-    backgroundColor: '#EF4444', 
-    borderRadius: 10, 
-    width: 18, 
-    height: 18, 
-    justifyContent: 'center', 
-    alignItems: 'center' 
-  },
-  badgeText: { 
-    color: '#FFFFFF', 
-    fontSize: 10, 
-    fontWeight: 'bold' 
-  },
-  categoriesContainer: { 
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 12, 
-    borderBottomWidth: 1, 
-    borderBottomColor: '#F3F4F6' 
-  },
-  categoryButton: { 
-    paddingHorizontal: 20, 
-    paddingVertical: 10, 
-    marginHorizontal: 6, 
-    borderRadius: 25, 
-    backgroundColor: '#F9FAFB' 
-  },
-  categoryButtonActive: { 
-    backgroundColor: '#2563EB' 
-  },
-  categoryText: { 
-    fontSize: 14, 
-    fontWeight: '600', 
-    color: '#6B7280' 
-  },
-  categoryTextActive: { 
-    color: '#FFFFFF' 
-  },
-  menuList: { 
-    flex: 1 
-  },
-  menuGrid: { 
-    padding: 12, 
-    flexDirection: 'row', 
-    flexWrap: 'wrap', 
-    justifyContent: 'space-between' 
-  },
-  menuItem: { 
-    width: (width - 36) / 2, 
-    backgroundColor: '#FFFFFF', 
-    borderRadius: 16, 
-    marginBottom: 16, 
-    overflow: 'hidden', 
-    shadowColor: '#000', 
-    shadowOffset: { width: 0, height: 2 }, 
-    shadowOpacity: 0.05, 
-    shadowRadius: 8, 
-    elevation: 3,
+    borderRadius: 16,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#F3F4F6'
-  },
-  itemPhoto: { 
-    width: '100%', 
-    height: 140,
-    backgroundColor: '#F9FAFB'
-  },
-  itemPhotoPlaceholder: { 
-    backgroundColor: '#F9FAFB', 
-    justifyContent: 'center', 
-    alignItems: 'center' 
-  },
-  itemDetails: { 
-    padding: 12 
-  },
-  itemName: { 
-    fontSize: 15, 
-    fontWeight: '600', 
-    color: '#111827', 
-    marginBottom: 4 
-  },
-  itemDescription: { 
-    fontSize: 12, 
-    color: '#6B7280', 
-    marginBottom: 8, 
-    lineHeight: 16 
-  },
-  itemFooter: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center' 
-  },
-  itemPrice: { 
-    fontSize: 14, 
-    fontWeight: '700', 
-    color: '#2563EB' 
-  },
-  addButton: { 
-    padding: 2 
-  },
-  center: { 
-    flex: 1, 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    padding: 40 
-  },
-  centerText: { 
-    marginTop: 12, 
-    fontSize: 14, 
-    color: '#6B7280' 
-  },
-  errorText: { 
-    fontSize: 16, 
-    fontWeight: '600', 
-    color: '#6B7280', 
-    marginTop: 16, 
-    textAlign: 'center' 
-  },
-  retryBtn: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    gap: 6, 
-    marginTop: 16, 
-    borderWidth: 1.5, 
-    borderColor: '#2563EB', 
-    paddingHorizontal: 20, 
-    paddingVertical: 10, 
-    borderRadius: 10 
-  },
-  retryText: { 
-    color: '#2563EB', 
-    fontWeight: '600' 
-  },
-  floatingButton: { 
-    position: 'absolute', 
-    left: 20, 
-    right: 20, 
-    backgroundColor: '#2563EB', 
-    borderRadius: 14, 
-    paddingVertical: 14, 
-    elevation: 6, 
-    shadowColor: '#2563EB', 
-    shadowOffset: { width: 0, height: 4 }, 
-    shadowOpacity: 0.3, 
+    borderColor: '#EFF6FF',
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
     shadowRadius: 8,
-    zIndex: 999,
+    elevation: 2,
   },
-  floatingButtonContent: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'center', 
-    gap: 10 
+  cardImageWrap:        { width: '100%', height: 130, position: 'relative' },
+  cardImage:            { width: '100%', height: '100%' },
+  cardImagePlaceholder: { width: '100%', height: '100%', backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
+  catPill:              { position: 'absolute', top: 8, left: 8, backgroundColor: 'rgba(37,99,235,0.82)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 100 },
+  catPillText:          { fontSize: 10, fontWeight: '700', color: '#FFFFFF', letterSpacing: 0.4 },
+
+  cardBody:   { padding: 12 },
+  cardName:   { fontSize: 14, fontWeight: '700', color: '#1E3A5F', marginBottom: 4 },
+  cardDesc:   { fontSize: 11, color: '#5E89C2', lineHeight: 15, marginBottom: 10 },
+  cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  cardPrice:  { fontSize: 13, fontWeight: '800', color: '#2563EB' },
+
+  addBtn: {
+    width: 32, height: 32, borderRadius: 10,
+    backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center',
   },
-  floatingButtonText: { 
-    color: '#FFFFFF', 
-    fontSize: 15, 
-    fontWeight: '600' 
+
+  qtyRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    backgroundColor: '#EFF6FF', borderRadius: 10,
+    paddingHorizontal: 5, paddingVertical: 4,
   },
-  floatingButtonPrice: { 
-    color: '#FFFFFF', 
-    fontSize: 15, 
-    fontWeight: '700' 
+  qtyBtn:  { width: 22, height: 22, borderRadius: 6, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#DBEAFE' },
+  qtyText: { fontSize: 13, fontWeight: '700', color: '#2563EB', minWidth: 14, textAlign: 'center' },
+
+  // States
+  center:        { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
+  centerText:    { marginTop: 12, fontSize: 14, color: '#5E89C2', fontWeight: '500' },
+  emptyCircle:   { width: 88, height: 88, borderRadius: 44, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center', marginBottom: 16, borderWidth: 1, borderColor: '#DBEAFE' },
+  emptyTitle:    { fontSize: 16, fontWeight: '700', color: '#1E3A5F', marginBottom: 6, textAlign: 'center' },
+  emptySubtitle: { fontSize: 13, color: '#5E89C2', textAlign: 'center', marginBottom: 20 },
+  retryBtn:      { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1.5, borderColor: '#2563EB', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
+  retryText:     { color: '#2563EB', fontWeight: '600', fontSize: 14 },
+
+  // Floating cart bar
+  cartBar: {
+    position: 'absolute', left: 16, right: 16,
+    backgroundColor: '#2563EB', borderRadius: 16,
+    paddingHorizontal: 18, paddingVertical: 14,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    shadowColor: '#2563EB', shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35, shadowRadius: 16,
+    elevation: 10, zIndex: 999,
   },
-  modalContainer: { 
-    flex: 1, 
-    backgroundColor: 'rgba(0,0,0,0.5)', 
-    justifyContent: 'flex-end' 
-  },
-  modalContent: { 
-    backgroundColor: '#FFFFFF', 
-    borderTopLeftRadius: 20, 
-    borderTopRightRadius: 20, 
-    maxHeight: '80%' 
-  },
-  modalHeader: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center', 
-    padding: 20, 
-    borderBottomWidth: 1, 
-    borderBottomColor: '#F3F4F6' 
-  },
-  modalTitle: { 
-    fontSize: 20, 
-    fontWeight: '700', 
-    color: '#111827' 
-  },
-  orderList: { 
-    maxHeight: 400, 
-    paddingHorizontal: 20 
-  },
-  orderItem: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center', 
-    paddingVertical: 16, 
-    borderBottomWidth: 1, 
-    borderBottomColor: '#F3F4F6' 
-  },
-  orderItemInfo: { 
-    flex: 1 
-  },
-  orderItemName: { 
-    fontSize: 15, 
-    fontWeight: '600', 
-    color: '#111827', 
-    marginBottom: 4 
-  },
-  orderItemPrice: { 
-    fontSize: 13, 
-    color: '#2563EB', 
-    fontWeight: '600' 
-  },
-  orderItemControls: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    gap: 10 
-  },
-  quantityButton: { 
-    width: 28, 
-    height: 28, 
-    borderRadius: 14, 
-    backgroundColor: '#EFF6FF', 
-    justifyContent: 'center', 
-    alignItems: 'center' 
-  },
-  quantityText: { 
-    fontSize: 15, 
-    fontWeight: '600', 
-    color: '#111827', 
-    minWidth: 20, 
-    textAlign: 'center' 
-  },
-  removeButton: { 
-    padding: 6, 
-    marginLeft: 4 
-  },
-  orderSummary: { 
-    padding: 20, 
-    borderTopWidth: 1, 
-    borderTopColor: '#F3F4F6' 
-  },
-  totalRow: { 
-    flexDirection: 'row', 
-    justifyContent: 'space-between', 
-    alignItems: 'center', 
-    marginBottom: 16 
-  },
-  totalLabel: { 
-    fontSize: 16, 
-    color: '#6B7280' 
-  },
-  totalAmount: { 
-    fontSize: 20, 
-    fontWeight: '700', 
-    color: '#111827' 
-  },
-  checkoutButton: { 
-    backgroundColor: '#2563EB', 
-    borderRadius: 12, 
-    paddingVertical: 16, 
-    alignItems: 'center' 
-  },
-  checkoutButtonText: { 
-    color: '#FFFFFF', 
-    fontSize: 16, 
-    fontWeight: '600' 
-  },
-  emptyOrder: { 
-    padding: 40, 
-    alignItems: 'center' 
-  },
-  emptyOrderText: { 
-    fontSize: 18, 
-    fontWeight: '600', 
-    color: '#6B7280', 
-    marginTop: 16 
-  },
-  emptyOrderSubtext: { 
-    fontSize: 14, 
-    color: '#9CA3AF', 
-    marginTop: 4 
-  },
+  cartBarLeft:   { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cartBadge:     { width: 26, height: 26, borderRadius: 13, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  cartBadgeText: { fontSize: 12, fontWeight: '800', color: '#2563EB' },
+  cartBarLabel:  { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
+  cartBarRight:  { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cartBarTotal:  { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
 });
