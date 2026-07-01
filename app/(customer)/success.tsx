@@ -136,7 +136,6 @@ type TicketData = {
   totals: {
     subtotal: number;
     delivery_fee: number;
-    service_fee: number;
     total: number;
   };
   tickets: Array<{
@@ -330,6 +329,8 @@ export default function SuccessScreen() {
 
   const { order, items, totals, qr_payload, tickets } = ticketData;
   const singleTicket = tickets[0] ?? null;
+  const isDelivery = order.order_type === "delivery";
+  const computedDeliveryFee = Math.max(0, totals.total - totals.subtotal);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -435,16 +436,14 @@ export default function SuccessScreen() {
                 <Text style={styles.totalLineLabel}>Subtotal</Text>
                 <Text style={styles.totalLineValue}>MWK {totals.subtotal.toLocaleString()}</Text>
               </View>
-              {totals.delivery_fee > 0 && (
+              {isDelivery && (
                 <View style={styles.totalLine}>
-                  <Text style={styles.totalLineLabel}>Delivery Fee</Text>
-                  <Text style={styles.totalLineValue}>MWK {totals.delivery_fee.toLocaleString()}</Text>
+                  <Text style={styles.totalLineLabel}>
+                    Delivery Fee{order.address ? ` (${order.address})` : ""}
+                  </Text>
+                  <Text style={styles.totalLineValue}>MWK {computedDeliveryFee.toLocaleString()}</Text>
                 </View>
               )}
-              <View style={styles.totalLine}>
-                <Text style={styles.totalLineLabel}>Service Fee</Text>
-                <Text style={styles.totalLineValue}>MWK {totals.service_fee.toLocaleString()}</Text>
-              </View>
               <View style={styles.dottedDivider} />
               <View style={styles.grandTotalLine}>
                 <Text style={styles.grandTotalLabel}>TOTAL</Text>

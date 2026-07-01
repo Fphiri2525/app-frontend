@@ -26,10 +26,6 @@ export default function CartScreen() {
   const params = useLocalSearchParams();
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
 
-  const DELIVERY_FEE           = 1500;
-  const SERVICE_FEE            = 500;
-  const FREE_DELIVERY_THRESHOLD = 20000;
-
   useEffect(() => {
     if (params.cartItems) {
       try {
@@ -71,8 +67,7 @@ export default function CartScreen() {
   const fmtPrice = (p: string | number) => `MWK ${parsePrice(p).toLocaleString()}`;
 
   const calculateSubtotal = () => cartItems.reduce((s, i) => s + parsePrice(i.price) * i.quantity, 0);
-  const getDeliveryFee    = () => calculateSubtotal() >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
-  const calculateTotal    = () => calculateSubtotal() + getDeliveryFee() + SERVICE_FEE;
+  const calculateTotal    = () => calculateSubtotal();
 
   const updateQuantity = (id: string, change: number) => {
     setCartItems(prev =>
@@ -93,9 +88,8 @@ export default function CartScreen() {
     ]);
   };
 
-  const subtotal    = calculateSubtotal();
-  const deliveryFee = getDeliveryFee();
-  const total       = calculateTotal();
+  const subtotal = calculateSubtotal();
+  const total    = calculateTotal();
 
   const renderCartItem = ({ item }: { item: CartItem }) => (
     <View style={styles.cartItem}>
@@ -136,20 +130,7 @@ export default function CartScreen() {
 
           {/* Price Breakdown */}
           <View style={styles.breakdown}>
-            <Row label="Subtotal"     value={`MWK ${subtotal.toLocaleString()}`} />
-            <Row
-              label="Delivery Fee"
-              value={deliveryFee === 0 ? 'FREE' : `MWK ${deliveryFee.toLocaleString()}`}
-              valueStyle={deliveryFee === 0 ? styles.freeText : undefined}
-            />
-            <Row label="Service Fee" value={`MWK ${SERVICE_FEE.toLocaleString()}`} />
-
-            {deliveryFee === 0 && (
-              <View style={styles.freeBadge}>
-                <Ionicons name="trophy" size={13} color="#10B981" />
-                <Text style={styles.freeMsg}>Free delivery applied for orders over MWK {FREE_DELIVERY_THRESHOLD.toLocaleString()}</Text>
-              </View>
-            )}
+            <Row label="Subtotal" value={`MWK ${subtotal.toLocaleString()}`} />
 
             <View style={styles.divider} />
             <View style={styles.totalRow}>

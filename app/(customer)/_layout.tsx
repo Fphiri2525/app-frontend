@@ -305,7 +305,7 @@ export default function CustomerLayout() {
     <CustomerLayoutContext.Provider
       value={{ openSidebar, closeSidebar, sidebarVisible: drawerOpen }}
     >
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>  
         {/* Persistent header across all customer screens */}
         <AppHeader
           title={topBarTitle}

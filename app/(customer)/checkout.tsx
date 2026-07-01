@@ -35,6 +35,21 @@ type CartItem = {
 
 type OrderType = "pickup" | "delivery" | "dine_in";
 
+// ── Delivery locations & fees ─────────────────────────────────────────────────
+const DELIVERY_LOCATIONS: { name: string; fee: number }[] = [
+  { name: "Town",            fee: 1000 },
+  { name: "Hilltop",         fee: 1000 },
+  { name: "SOS",             fee: 1000 },
+  { name: "Chibavi",         fee: 1500 },
+  { name: "Mchenga Utuwa",   fee: 1500 },
+  { name: "Luwinga",         fee: 2000 },
+  { name: "Sonda",           fee: 2000 },
+  { name: "Lupaso",          fee: 2500 },
+  { name: "Zolozolo",        fee: 2500 },
+  { name: "Chiputula",       fee: 2500 },
+  { name: "Area One B",      fee: 3000 },
+];
+
 // ── Date / Time helpers ───────────────────────────────────────────────────────
 const formatDate = (date: Date) =>
   date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -262,6 +277,77 @@ function TimePickerModal({ visible, value, onConfirm, onCancel }: TimePickerModa
   );
 }
 
+// ── Pure-JS Location Picker ────────────────────────────────────────────────────
+interface LocationPickerModalProps {
+  visible: boolean;
+  value: string | null;
+  onConfirm: (loc: { name: string; fee: number }) => void;
+  onCancel: () => void;
+}
+
+function LocationPickerModal({ visible, value, onConfirm, onCancel }: LocationPickerModalProps) {
+  return (
+    <Modal visible={visible} transparent animationType="slide">
+      <View style={ps.overlay}>
+        <View style={ps.sheet}>
+          <Text style={ps.sheetTitle}>Select Delivery Location</Text>
+
+          <FlatList
+            data={DELIVERY_LOCATIONS}
+            keyExtractor={(item) => item.name}
+            style={{ maxHeight: 320 }}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => {
+              const active = item.name === value;
+              return (
+                <TouchableOpacity
+                  style={[lp.row, active && lp.rowActive]}
+                  onPress={() => onConfirm(item)}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[lp.rowName, active && lp.rowNameActive]}>{item.name}</Text>
+                  </View>
+                  <Text style={[lp.rowFee, active && lp.rowFeeActive]}>
+                    MWK {item.fee.toLocaleString()}
+                  </Text>
+                  {active && (
+                    <Ionicons name="checkmark-circle" size={18} color="#2563EB" style={{ marginLeft: 8 }} />
+                  )}
+                </TouchableOpacity>
+              );
+            }}
+          />
+
+          <View style={ps.actions}>
+            <TouchableOpacity style={ps.cancelBtn} onPress={onCancel}>
+              <Text style={ps.cancelText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const lp = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 13,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    marginBottom: 6,
+    backgroundColor: "#F9FAFB",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  rowActive: { backgroundColor: "#EFF6FF", borderColor: "#2563EB" },
+  rowName: { fontSize: 14, fontWeight: "600", color: "#111827" },
+  rowNameActive: { color: "#2563EB" },
+  rowFee: { fontSize: 13, fontWeight: "700", color: "#6B7280" },
+  rowFeeActive: { color: "#2563EB" },
+});
+
 // ── Main Screen ───────────────────────────────────────────────────────────────
 export default function CheckoutScreen() {
   const router = useRouter();
@@ -270,7 +356,8 @@ export default function CheckoutScreen() {
 
   const [name, setName]       = useState("");
   const [phone, setPhone]     = useState("");
-  const [address, setAddress] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState<{ name: string; fee: number } | null>(null);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>("delivery");
   const [showPayment, setShowPayment] = useState(false);
   const [isLoading, setIsLoading]     = useState(false);
@@ -345,9 +432,9 @@ export default function CheckoutScreen() {
   };
 
   const subtotal    = cartItems.reduce((s, i) => s + parsePrice(i.price) * i.quantity, 0);
-  const deliveryFee = orderType === "delivery" ? 1500 : 0;
-  const serviceFee  = 500;
-  const totalAmount = subtotal + deliveryFee + serviceFee;
+  const isPickup     = orderType === "pickup";
+  const deliveryFee = orderType === "delivery" ? (selectedLocation?.fee ?? 0) : 0;
+  const totalAmount = subtotal + deliveryFee;
 
   const generateOrderId = () => `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const generateTxRef   = () => `tx_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
@@ -387,7 +474,8 @@ export default function CheckoutScreen() {
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
         order_id: newOrderId,
-        location: orderType === "delivery" ? address : null,
+        location: orderType === "delivery" ? selectedLocation?.name ?? null : null,
+        delivery_fee: deliveryFee,
         scheduled_date: toSQLDate(scheduledDate),
         scheduled_time: toSQLTime(scheduledTime),
       }),
@@ -417,8 +505,8 @@ export default function CheckoutScreen() {
       Alert.alert("Required Fields", "Please enter your name and phone number");
       return;
     }
-    if (orderType === "delivery" && !address) {
-      Alert.alert("Required Field", "Please enter your delivery address");
+    if (orderType === "delivery" && !selectedLocation) {
+      Alert.alert("Required Field", "Please choose your delivery location");
       return;
     }
 
@@ -534,6 +622,12 @@ export default function CheckoutScreen() {
         onConfirm={(d) => { setScheduledTime(d); setShowTimePicker(false); }}
         onCancel={() => setShowTimePicker(false)}
       />
+      <LocationPickerModal
+        visible={showLocationPicker}
+        value={selectedLocation?.name ?? null}
+        onConfirm={(loc) => { setSelectedLocation(loc); setShowLocationPicker(false); }}
+        onCancel={() => setShowLocationPicker(false)}
+      />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
 
@@ -558,8 +652,12 @@ export default function CheckoutScreen() {
 
           <View style={styles.divider} />
           <PriceRow label="Subtotal"    value={`MWK ${subtotal.toLocaleString()}`} />
-          {orderType === "delivery" && <PriceRow label="Delivery Fee" value="MWK 1,500" />}
-          <PriceRow label="Service Fee" value="MWK 500" />
+          {orderType === "delivery" && (
+            <PriceRow
+              label="Delivery Fee"
+              value={selectedLocation ? `MWK ${deliveryFee.toLocaleString()}` : "Select location"}
+            />
+          )}
           <View style={styles.divider} />
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total</Text>
@@ -659,23 +757,18 @@ export default function CheckoutScreen() {
           </View>
 
           {orderType === "delivery" && (
-            <View style={[styles.inputWrap, { alignItems: "flex-start" }]}>
-              <Ionicons
-                name="location-outline"
-                size={16}
-                color="#9CA3AF"
-                style={[styles.inputIcon, { marginTop: 14 }]}
-              />
-              <TextInput
-                placeholder="Delivery Address"
-                placeholderTextColor="#B0B7C3"
-                style={[styles.input, styles.addressInput]}
-                multiline
-                numberOfLines={2}
-                value={address}
-                onChangeText={setAddress}
-              />
-            </View>
+            <TouchableOpacity style={styles.dateTimeBtn} onPress={() => setShowLocationPicker(true)}>
+              <View style={styles.dateTimeIcon}>
+                <Ionicons name="location-outline" size={16} color="#2563EB" />
+              </View>
+              <View style={styles.dateTimeContent}>
+                <Text style={styles.dateTimeLabel}>Delivery Location</Text>
+                <Text style={styles.dateTimeValue}>
+                  {selectedLocation ? selectedLocation.name : "Tap to choose"}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+            </TouchableOpacity>
           )}
 
           {orderType === "dine_in" && (
@@ -683,6 +776,15 @@ export default function CheckoutScreen() {
               <Ionicons name="information-circle-outline" size={16} color="#2563EB" />
               <Text style={styles.infoNoteText}>
                 Please let the staff know your table number after payment.
+              </Text>
+            </View>
+          )}
+
+          {isPickup && (
+            <View style={styles.infoNote}>
+              <Ionicons name="information-circle-outline" size={16} color="#2563EB" />
+              <Text style={styles.infoNoteText}>
+                No delivery fee for pickup orders.
               </Text>
             </View>
           )}
@@ -870,6 +972,7 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 12,
     backgroundColor: "#F9FAFB", borderRadius: 11, borderWidth: 1,
     borderColor: "#E5E7EB", paddingHorizontal: 14, paddingVertical: 13,
+    marginBottom: 10,
   },
   dateTimeIcon: {
     width: 30, height: 30, borderRadius: 8, backgroundColor: "#EFF6FF",

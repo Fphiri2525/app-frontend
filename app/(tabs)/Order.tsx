@@ -567,7 +567,7 @@ export default function OrdersScreen() {
 
   const handleAssignDriver = (order: Order) => { setSelectedOrder(order); setShowDriverModal(true); };
 
-  // Calls POST /api/assign-driver/assign-rider with order_id, rider_name, rider_phone
+  // Calls POST /api/assign-driver/assign-rider with order_id, rider_name, rider_phone, rider_email
   const handleSelectDriver = async (driver: Driver) => {
     if (!selectedOrder) return;
     setAssigningDriverId(driver.id);
@@ -579,6 +579,7 @@ export default function OrdersScreen() {
           order_id: selectedOrder.id,
           rider_name: driver.name,
           rider_phone: driver.phone,
+          rider_email: driver.email,
         }),
       });
       const json = await res.json();
